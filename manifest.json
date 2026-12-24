@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "크몽 간편 영업 CRM",
+  "version": "1.1.0",
+  "description": "403 자동정지 · 안전 속도 분할 수집으로 크몽 메시지함을 분석하고 맞춤 영업 멘트를 바로 복사·발송합니다.",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "scripting",
+    "storage",
+    "unlimitedStorage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "https://kmong.com/*",
+    "https://*.kmong.com/*"
+  ],
+  "action": {
+    "default_title": "크몽 간편 영업 CRM",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://kmong.com/inboxes*", "https://*.kmong.com/inboxes*"],
+      "js": ["api_hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://kmong.com/*", "https://*.kmong.com/*"],
+      "js": ["engine.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

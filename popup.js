@@ -1,0 +1,182 @@
+const STORAGE_KEY = 'kmong_simple_crm_db';
+const KMONG_INBOX_URL = 'https://kmong.com/inboxes?inbox_group_id=&partner_id=';
+const $ = (id) => document.getElementById(id);
+
+let activeTabId = null;
+let savedItems = [];
+
+function renderSummary(items, savedAt) {
+  savedItems = Array.isArray(items) ? items : [];
+  const actionable = savedItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP');
+  const sCnt = actionable.filter((it) => it.analysis.priority_grade === 'S').length;
+  const aCnt = actionable.filter((it) => it.analysis.priority_grade === 'A').length;
+  const exCnt = actionable.filter((it) => it.analysis.customer_type === '기존거래처').length;
+  const agCnt = actionable.filter((it) => it.analysis.customer_type === '대행사').length;
+
+  $('summaryText').textContent = savedItems.length
+    ? `총 ${actionable.length}명 (S급 ${sCnt} · A급 ${aCnt} · 기존 ${exCnt} · 대행사 ${agCnt})` + (savedAt ? `\n최근 갱신: ${savedAt}` : '')
+    : '아직 수집된 고객이 없습니다.';
+
+  const empty = actionable.length === 0;
+  $('btnDashboard').disabled = empty;
+  $('btnCsv').disabled = empty;
+  $('btnTxt').disabled = empty;
+}
+
+function renderProgress(p) {
+  if (!p) return;
+  const pct = p.total > 0 ? Math.min(100, Math.round((p.step / p.total) * 100)) : 0;
+  $('bar').style.width = `${p.running ? Math.max(pct, 8) : (savedItems.length ? 100 : pct)}%`;
+  $('msg').textContent = p.message || '대기 중';
+  $('msg').className = p.rateLimited ? 'msg warn' : 'msg';
+  $('btnHot').disabled = Boolean(p.running);
+  $('btnFull').disabled = Boolean(p.running);
+  if (p.running) $('btnStop').classList.remove('hidden');
+  else $('btnStop').classList.add('hidden');
+}
+
+async function ensureReady(tabId) {
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: 'SIMPLE_STATUS' });
+    return true;
+  } catch {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['api_hook.js'], world: 'MAIN' });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['engine.js', 'content.js'] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+async function init() {
+  const st = await chrome.storage.local.get(STORAGE_KEY);
+  if (st && st[STORAGE_KEY]) renderSummary(st[STORAGE_KEY].items, st[STORAGE_KEY].savedAt);
+
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  let tab = (activeTab && /kmong\.com\/inbox/i.test(activeTab.url || '')) ? activeTab : null;
+  if (!tab) {
+    const all = await chrome.tabs.query({ url: ['https://kmong.com/*', 'https://*.kmong.com/*'] });
+    tab = all.find((t) => /\/inbox/i.test(t.url || '')) || null;
+  }
+
+  if (!tab || !tab.id) {
+    $('statusLine').textContent = '크몽 메시지함 탭을 먼저 열어주세요';
+    $('statusLine').className = 'warn';
+    $('btnOpenInbox').classList.remove('hidden');
+    return;
+  }
+
+  activeTabId = tab.id;
+  const ok = await ensureReady(activeTabId);
+  if (!ok) {
+    $('statusLine').textContent = '메시지함 탭에서 F5 한 번만 눌러주세요';
+    $('statusLine').className = 'warn';
+    return;
+  }
+
+  $('statusLine').textContent = '크몽 메시지함 연결됨 · 바로 실행 가능';
+  $('statusLine').className = 'ok';
+  $('btnHot').disabled = false;
+  $('btnFull').disabled = false;
+
+  try {
+    const resp = await chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STATUS' });
+    if (resp && resp.progress) renderProgress(resp.progress);
+  } catch (_) {}
+}
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg) return;
+  if (msg.type === 'SIMPLE_PROGRESS') renderProgress(msg.progress);
+  if (msg.type === 'SIMPLE_DONE') {
+    renderProgress(msg.progress);
+    if (msg.saved) renderSummary(msg.saved.items, msg.saved.savedAt);
+  }
+});
+
+async function start(mode) {
+  if (!activeTabId) return;
+  await ensureReady(activeTabId);
+  await chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_START', mode });
+}
+
+function downloadBlob(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  chrome.downloads.download({ url, filename, saveAs: true }).catch(() => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+  });
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+$('btnOpenInbox').addEventListener('click', () => {
+  chrome.tabs.create({ url: KMONG_INBOX_URL });
+  window.close();
+});
+$('btnHot').addEventListener('click', () => start('hot'));
+$('btnFull').addEventListener('click', () => start('full'));
+$('btnStop').addEventListener('click', () => {
+  if (activeTabId) chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STOP' });
+});
+$('btnDashboard').addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
+  window.close();
+});
+
+$('btnCsv').addEventListener('click', () => {
+  const rows = savedItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP');
+  const headers = ['우선순위', '세그먼트', '단계', '닉네임', '업종', '언급키워드/URL', '추정예산', '추천전략', '맞춤멘트', '대화URL', '최근시각', '발송상태'];
+  const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+  const lines = [
+    headers.map(esc).join(','),
+    ...rows.map((it) => {
+      const a = it.analysis || {};
+      return [
+        a.priority_grade, a.customer_type, a.stage, it.nickname, a.industry,
+        a.mentioned_keywords_or_urls, a.estimated_budget, a.action_strategy,
+        a.custom_script, it.inbox_url, it.last_msg_at, it.outreach_status || '미발송',
+      ].map(esc).join(',');
+    }),
+  ];
+  const ts = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  downloadBlob('\uFEFF' + lines.join('\r\n'), `kmong_outreach_${ts}.csv`, 'text/csv;charset=utf-8;');
+});
+
+$('btnTxt').addEventListener('click', () => {
+  const rows = savedItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP');
+  const lines = [
+    '==================================================',
+    `크몽 영업 우선 공략 리스트 (총 ${rows.length}명)`,
+    '==================================================',
+    '',
+  ];
+  rows.forEach((it, i) => {
+    const a = it.analysis || {};
+    lines.push(`[${i + 1}] [${a.priority_grade}급 | ${a.customer_type} | ${a.stage}] ${it.nickname} (${a.industry || '-'})`);
+    if (a.mentioned_keywords_or_urls) lines.push(`- 키워드/URL: ${a.mentioned_keywords_or_urls}`);
+    if (a.estimated_budget) lines.push(`- 추정예산: ${a.estimated_budget}`);
+    lines.push(`- 전략: ${a.action_strategy}`);
+    lines.push(`- 링크: ${it.inbox_url}`);
+    lines.push(`[복붙 멘트]\r\n${a.custom_script}`);
+    lines.push('--------------------------------------------------');
+  });
+  const ts = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  downloadBlob('\uFEFF' + lines.join('\r\n'), `kmong_sales_list_${ts}.txt`, 'text/plain;charset=utf-8;');
+});
+
+$('btnClear').addEventListener('click', async () => {
+  await chrome.storage.local.remove(STORAGE_KEY);
+  if (activeTabId) {
+    try { await chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_CLEAR' }); } catch (_) {}
+  }
+  renderSummary([], '');
+  $('bar').style.width = '0%';
+  $('msg').textContent = '초기화되었습니다.';
+});
+
+init();

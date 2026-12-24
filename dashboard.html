@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>크몽 간편 영업 CRM 대시보드</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: "Malgun Gothic", -apple-system, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 20px; }
+    .top { background: #0f172a; color: #fff; padding: 16px 20px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .top h1 { margin: 0; font-size: 19px; }
+    .top-actions { display: flex; gap: 8px; }
+    .btn { border: none; border-radius: 8px; padding: 8px 13px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-light { background: #e2e8f0; color: #0f172a; }
+    .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab { border: 1px solid #cbd5e1; background: #fff; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px; }
+    .tab.active { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }
+    .search { padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; width: 220px; font-size: 12.5px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; font-size: 12.5px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+    th { background: #1e3a5f; color: #fff; padding: 10px 8px; text-align: left; }
+    td { border-bottom: 1px solid #e2e8f0; padding: 9px 8px; vertical-align: top; }
+    tr.sent { opacity: 0.55; background: #f8fafc; }
+    .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .g-S { background: #dc2626; color: #fff; }
+    .g-A { background: #ea580c; color: #fff; }
+    .g-B { background: #2563eb; color: #fff; }
+    .g-C { background: #64748b; color: #fff; }
+    .hot { background: #fef08a; color: #854d0e; margin-top: 3px; }
+    .seg { background: #e0f2fe; color: #0369a1; }
+    .script { white-space: pre-wrap; font-family: inherit; margin: 0 0 6px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 7px; border-radius: 6px; max-width: 380px; font-size: 12px; line-height: 1.45; }
+    .copy-btn { background: #166534; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .open-btn { display: inline-block; background: #ffd400; color: #111; text-decoration: none; font-weight: 700; padding: 5px 10px; border-radius: 6px; font-size: 11.5px; }
+    select.status-sel { padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 11.5px; }
+    .muted { color: #64748b; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>크몽 간편 영업 CRM 대시보드</h1>
+      <div id="meta" style="font-size:12px;color:#cbd5e1;margin-top:4px;">로딩 중...</div>
+    </div>
+    <div class="top-actions">
+      <button id="btnCsv" class="btn btn-green">CSV 다운로드</button>
+      <button id="btnTxt" class="btn btn-light">텍스트(.txt) 다운로드</button>
+    </div>
+  </div>
+
+  <div class="bar">
+    <div class="tabs" id="filterTabs">
+      <button class="tab active" data-filter="ALL">전체</button>
+      <button class="tab" data-filter="UNSENT">미발송만</button>
+      <button class="tab" data-filter="HOT">🔥 24h 핫리드</button>
+      <button class="tab" data-filter="S">S급</button>
+      <button class="tab" data-filter="A">A급</button>
+      <button class="tab" data-filter="기존거래처">기존거래처</button>
+      <button class="tab" data-filter="대행사">대행사(B2B)</button>
+    </div>
+    <input id="searchBox" class="search" placeholder="닉네임 · 업종 · 키워드 검색..." />
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th><th>등급</th><th>세그먼트/단계</th><th>닉네임/업종</th><th>키워드·URL / 예산</th><th>맞춤 영업 멘트 (1클릭 복사)</th><th>대화방</th><th>발송상태</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+  <script src="dashboard.js"></script>
+</body>
+</html>

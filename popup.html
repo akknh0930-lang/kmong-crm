@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>크몽 간편 영업 CRM</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="header">
+      <h1>크몽 간편 영업 CRM <span class="ver">v1.1.0</span></h1>
+      <p id="statusLine">크몽 메시지함 연결 확인 중...</p>
+    </header>
+
+    <button id="btnOpenInbox" class="btn btn-yellow hidden">크몽 메시지함 열기</button>
+
+    <div class="card">
+      <button id="btnHot" class="btn btn-primary" disabled>⚡ 빠른 최신화 (최근 25개)</button>
+      <button id="btnFull" class="btn btn-dark" disabled>🛡️ 안전 수집 (20명씩 이어하기)</button>
+      <button id="btnStop" class="btn btn-danger hidden">중지 (진행분 자동 저장)</button>
+
+      <div class="bar-bg"><div id="bar" class="bar-fill"></div></div>
+      <div id="msg" class="msg">대기 중 · 403 감지 시 자동 정지 보호 켜짐</div>
+    </div>
+
+    <div class="card">
+      <div class="summary" id="summaryText">저장된 고객 0명</div>
+      <button id="btnDashboard" class="btn btn-green" disabled>📋 영업 대시보드 열기 (복붙 · 발송체크)</button>
+      <div class="sub-links">
+        <button id="btnCsv" class="link" disabled>CSV 저장</button>
+        <button id="btnTxt" class="link" disabled>텍스트(.txt) 저장</button>
+        <button id="btnClear" class="link muted">초기화</button>
+      </div>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>
