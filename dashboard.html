@@ -2,72 +2,277 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <title>크몽 간편 영업 CRM 대시보드</title>
+  <title>크몽 영업 CRM v2.0 대시보드</title>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: "Malgun Gothic", -apple-system, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 20px; }
-    .top { background: #0f172a; color: #fff; padding: 16px 20px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-    .top h1 { margin: 0; font-size: 19px; }
-    .top-actions { display: flex; gap: 8px; }
-    .btn { border: none; border-radius: 8px; padding: 8px 13px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
-    .btn-green { background: #16a34a; color: #fff; }
-    .btn-light { background: #e2e8f0; color: #0f172a; }
-    .bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin: 14px 0; }
+    body { font-family: "Malgun Gothic", -apple-system, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; font-size: 13px; }
+    .top { background: #0f172a; color: #fff; padding: 16px 22px 12px; }
+    .top-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .top h1 { margin: 0; font-size: 19px; display: flex; align-items: center; gap: 8px; }
+    .ver { font-size: 11px; background: #1e293b; color: #93c5fd; padding: 3px 8px; border-radius: 99px; }
+    .meta { margin-top: 6px; font-size: 12.5px; color: #cbd5e1; }
+    .nav-tabs { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    .nav-tab { border: 1px solid #334155; background: #1e293b; color: #cbd5e1; padding: 8px 14px; border-radius: 8px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+    .nav-tab.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .wrap { max-width: 1460px; margin: 0 auto; padding: 16px 20px 40px; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-    .tab { border: 1px solid #cbd5e1; background: #fff; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 700; font-size: 12px; }
-    .tab.active { background: #1e3a5f; color: #fff; border-color: #1e3a5f; }
-    .search { padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; width: 220px; font-size: 12.5px; }
-    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; font-size: 12.5px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
-    th { background: #1e3a5f; color: #fff; padding: 10px 8px; text-align: left; }
-    td { border-bottom: 1px solid #e2e8f0; padding: 9px 8px; vertical-align: top; }
-    tr.sent { opacity: 0.55; background: #f8fafc; }
-    .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .tab { border: 1px solid #cbd5e1; background: #fff; padding: 6px 11px; border-radius: 99px; cursor: pointer; font-weight: 700; font-size: 12px; color: #334155; }
+    .tab.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .tab.alert { border-color: #fca5a5; color: #b91c1c; background: #fef2f2; }
+    .tab.alert.active { background: #dc2626; color: #fff; border-color: #dc2626; }
+    .search { margin-left: auto; padding: 7px 11px; border: 1px solid #cbd5e1; border-radius: 8px; width: 250px; font-size: 12.5px; }
+    .btn { border: none; border-radius: 8px; padding: 8px 13px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-dark { background: #1e293b; color: #fff; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-gray { background: #e2e8f0; color: #1e293b; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 9px 10px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-size: 11.5px; color: #475569; }
+    tr.sent { opacity: .58; background: #f8fafc; }
+    .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 700; margin: 1px 2px 1px 0; }
     .g-S { background: #dc2626; color: #fff; }
     .g-A { background: #ea580c; color: #fff; }
     .g-B { background: #2563eb; color: #fff; }
     .g-C { background: #64748b; color: #fff; }
-    .hot { background: #fef08a; color: #854d0e; margin-top: 3px; }
-    .seg { background: #e0f2fe; color: #0369a1; }
-    .script { white-space: pre-wrap; font-family: inherit; margin: 0 0 6px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 7px; border-radius: 6px; max-width: 380px; font-size: 12px; line-height: 1.45; }
-    .copy-btn { background: #166534; color: #fff; border: none; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer; }
-    .open-btn { display: inline-block; background: #ffd400; color: #111; text-decoration: none; font-weight: 700; padding: 5px 10px; border-radius: 6px; font-size: 11.5px; }
-    select.status-sel { padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 11.5px; }
-    .muted { color: #64748b; font-size: 11px; }
+    .sla-urgent { background: #fee2e2; color: #b91c1c; }
+    .sla-upsell { background: #fef3c7; color: #92400e; }
+    .sla-hot { background: #dbeafe; color: #1d4ed8; }
+    .sla-warm { background: #e0f2fe; color: #0369a1; }
+    .sla-cold { background: #e2e8f0; color: #475569; }
+    .seg { background: #f1f5f9; color: #1e293b; }
+    .score-pill { background: #0f172a; color: #fde047; }
+    .flag-g { display: inline-block; font-size: 10.5px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 1px 5px; border-radius: 5px; margin: 2px 2px 0 0; }
+    .flag-r { display: inline-block; font-size: 10.5px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 1px 5px; border-radius: 5px; margin: 2px 2px 0 0; }
+    .script { white-space: pre-wrap; margin: 0 0 6px; font-family: inherit; font-size: 12px; line-height: 1.48; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 7px 9px; max-width: 440px; }
+    .copy-btn { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+    .open-btn { display: inline-block; background: #ffd400; color: #111; text-decoration: none; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 700; }
+    .status-sel { padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; }
+    .memo-in { width: 100%; margin-top: 5px; padding: 4px 6px; font-size: 11.5px; border: 1px solid #e2e8f0; border-radius: 5px; }
+    .muted { color: #64748b; font-size: 11.5px; }
+
+    /* Analytics & Tools Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; }
+    .kpi-lbl { font-size: 12px; color: #64748b; font-weight: 700; }
+    .kpi-val { font-size: 26px; font-weight: 800; margin-top: 4px; color: #0f172a; }
+    .kpi-sub { font-size: 11.5px; color: #475569; margin-top: 3px; }
+    .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    .card h2 { margin: 0 0 10px; font-size: 15.5px; }
+    .funnel-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .funnel-lbl { width: 110px; font-weight: 700; font-size: 12px; }
+    .funnel-bar-bg { flex: 1; height: 22px; background: #f1f5f9; border-radius: 6px; overflow: hidden; }
+    .funnel-bar { height: 100%; background: #2563eb; color: #fff; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; padding-left: 8px; min-width: 36px; transition: width .3s; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-weight: 700; font-size: 12px; margin-bottom: 4px; color: #334155; }
+    .field input, .field textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 7px; padding: 8px 10px; font-size: 12.5px; font-family: inherit; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .quote-box { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 9px; padding: 12px; margin-top: 10px; }
+    .lint-issue { background: #fef2f2; border: 1px solid #fecaca; border-radius: 7px; padding: 8px 10px; margin-bottom: 6px; font-size: 12px; color: #7f1d1d; }
+    .lint-ok { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 7px; padding: 10px; color: #065f46; font-weight: 700; }
+    .score-hero { display: flex; align-items: center; gap: 16px; background: #0f172a; color: #fff; border-radius: 10px; padding: 14px 18px; margin-bottom: 12px; }
+    .score-num { font-size: 36px; font-weight: 900; color: #fde047; }
+    .fix-item { padding: 7px 10px; background: #fffbeb; border-left: 3px solid #f59e0b; border-radius: 4px; margin-bottom: 6px; font-size: 12px; }
   </style>
 </head>
 <body>
   <div class="top">
-    <div>
-      <h1>크몽 간편 영업 CRM 대시보드</h1>
-      <div id="meta" style="font-size:12px;color:#cbd5e1;margin-top:4px;">로딩 중...</div>
+    <div class="top-row">
+      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.0.0</span></h1>
+      <div>
+        <button id="btnCsv" class="btn btn-blue">CSV 저장</button>
+        <button id="btnTxt" class="btn btn-gray">텍스트(.txt) 저장</button>
+      </div>
     </div>
-    <div class="top-actions">
-      <button id="btnCsv" class="btn btn-green">CSV 다운로드</button>
-      <button id="btnTxt" class="btn btn-light">텍스트(.txt) 다운로드</button>
+    <div id="meta" class="meta">불러오는 중...</div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" data-view="queue">📋 영업 큐 · SLA 트리아지</button>
+      <button class="nav-tab" data-view="analytics">📊 전환율 · 수주율 분석</button>
+      <button class="nav-tab" data-view="tools">💰 3단 견적기 · 정책 린터</button>
+      <button class="nav-tab" data-view="audit">🎯 상세페이지 0~100점 진단</button>
     </div>
   </div>
 
-  <div class="bar">
-    <div class="tabs" id="filterTabs">
-      <button class="tab active" data-filter="ALL">전체</button>
-      <button class="tab" data-filter="UNSENT">미발송만</button>
-      <button class="tab" data-filter="HOT">🔥 24h 핫리드</button>
-      <button class="tab" data-filter="S">S급</button>
-      <button class="tab" data-filter="A">A급</button>
-      <button class="tab" data-filter="기존거래처">기존거래처</button>
-      <button class="tab" data-filter="대행사">대행사(B2B)</button>
-    </div>
-    <input id="searchBox" class="search" placeholder="닉네임 · 업종 · 키워드 검색..." />
+  <div class="wrap">
+    <!-- TAB 1: OUTREACH QUEUE -->
+    <section id="view-queue" class="view active">
+      <div class="toolbar">
+        <div class="tabs" id="filterTabs">
+          <button class="tab active" data-filter="ALL">전체</button>
+          <button class="tab alert" data-filter="URGENT">🚨 48h초과 · 응답시급</button>
+          <button class="tab" data-filter="UPSELL_GOLD">💎 납품직후 업셀</button>
+          <button class="tab" data-filter="HOT">🔥 HOT (1~3일)</button>
+          <button class="tab" data-filter="WARM">🌤️ WARM (4~14일)</button>
+          <button class="tab" data-filter="COLD">❄️ COLD (15일+)</button>
+          <button class="tab" data-filter="S">S급</button>
+          <button class="tab" data-filter="기존거래처">기존거래처</button>
+          <button class="tab" data-filter="대행사">대행사</button>
+          <button class="tab" data-filter="UNSENT">미발송만</button>
+        </div>
+        <input id="searchBox" class="search" type="search" placeholder="닉네임·업종·키워드·메모 검색..." />
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width:40px;">#</th>
+            <th style="width:115px;">등급 · SLA · 점수</th>
+            <th style="width:120px;">세그먼트 · 단계</th>
+            <th style="width:160px;">고객 · 업종 · 메모</th>
+            <th style="width:190px;">그린/레드 플래그 · 맥락</th>
+            <th>맞춤 영업 멘트 (복붙)</th>
+            <th style="width:92px;">대화 열기</th>
+            <th style="width:98px;">발송상태</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </section>
+
+    <!-- TAB 2: WIN-RATE & FUNNEL ANALYTICS -->
+    <section id="view-analytics" class="view">
+      <div class="kpi-grid" id="kpiGrid"></div>
+      <div class="card">
+        <h2>📈 영업 파이프라인 전환 퍼널</h2>
+        <div id="funnelBox"></div>
+      </div>
+      <div class="two-col">
+        <div class="card">
+          <h2>🏆 업종별 실제 수주율 (Win-Rate)</h2>
+          <table id="industryTable"></table>
+        </div>
+        <div class="card">
+          <h2>🧩 세그먼트별 수주율 & 핵심 키워드 TOP 10</h2>
+          <table id="segmentTable" style="margin-bottom:14px;"></table>
+          <h3 style="font-size:13.5px;margin:8px 0;">🔑 수주 키워드 TOP 10</h3>
+          <table id="keywordTable"></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: QUOTE CALCULATOR & POLICY LINTER -->
+    <section id="view-tools" class="view">
+      <div class="two-col">
+        <div class="card">
+          <h2>💰 크몽 수수료 역산 · 3단 견적 계산기</h2>
+          <p class="muted" style="margin-top:0;">목표 실수령액을 입력하면 크몽 구간별 수수료를 역산해 라이트/스탠다드/프리미엄 3단 견적 문구를 즉시 생성합니다.</p>
+          <div class="grid3">
+            <div class="field">
+              <label>목표 실수령액 (원)</label>
+              <input id="calcNet" type="number" step="10000" value="500000" />
+            </div>
+            <div class="field">
+              <label>예상 작업시간 (시간)</label>
+              <input id="calcHours" type="number" step="0.5" value="5" />
+            </div>
+            <div class="field">
+              <label>직접 수수료율 % (선택)</label>
+              <input id="calcFeePct" type="number" step="0.5" placeholder="비우면 자동구간" />
+            </div>
+          </div>
+          <button id="btnCalcQuote" class="btn btn-blue">역산 계산 & 3단 견적 생성</button>
+          <div id="quoteResult" class="quote-box"></div>
+        </div>
+
+        <div class="card">
+          <h2>🛡️ 직거래 · 외부연락 정책위반 사전 린터</h2>
+          <p class="muted" style="margin-top:0;">크몽 메시지에 보내기 전 전화번호·카톡·계좌·이메일 및 우회 표기(공일공, ㅋㅌ 등)를 자동 탐지하고 안전한 문구로 치환합니다.</p>
+          <div class="field">
+            <label>검사할 메시지 입력</label>
+            <textarea id="lintInput" rows="6" placeholder="예: 자세한 내용은 ㅋㅌ이나 010-1234-5678로 연락주시면 계좌이체로 수수료 빼고 진행해 드릴게요"></textarea>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:10px;">
+            <button id="btnRunLint" class="btn btn-dark">정책 검사 실행</button>
+            <button id="btnCopySafe" class="btn btn-green">안전 문구로 치환 후 복사</button>
+          </div>
+          <div id="lintOutput"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: GIG 0-100 CONVERSION AUDIT -->
+    <section id="view-audit" class="view">
+      <div class="two-col">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <h2 style="margin:0;">🎯 크몽 서비스 상세페이지 0~100점 진단</h2>
+            <button id="btnFillSample" class="btn btn-gray">샘플 채우기</button>
+          </div>
+          <div class="field">
+            <label>서비스 제목</label>
+            <input id="gigTitle" placeholder="예: 병원·치과 네이버 플레이스 상위노출 30일 책임 관리해 드립니다" />
+          </div>
+          <div class="field">
+            <label>검색 태그 (쉼표로 구분 · 5개 권장)</label>
+            <input id="gigTags" placeholder="예: 플레이스상위노출, 병원마케팅, 네이버SEO, 블로그배포, 로컬광고" />
+          </div>
+          <div class="field">
+            <label>상세 설명</label>
+            <textarea id="gigDesc" rows="5" placeholder="대상 고객, 구체적 제공 내역(글머리 기호 • 활용), 진행 절차, 문의 CTA를 붙여넣으세요"></textarea>
+          </div>
+          <div class="grid3">
+            <div class="field">
+              <label>STANDARD 가격(원)</label>
+              <input id="gigP1" type="number" placeholder="150000" />
+            </div>
+            <div class="field">
+              <label>DELUXE 가격(원)</label>
+              <input id="gigP2" type="number" placeholder="350000" />
+            </div>
+            <div class="field">
+              <label>PREMIUM 가격(원)</label>
+              <input id="gigP3" type="number" placeholder="650000" />
+            </div>
+          </div>
+          <div class="grid3">
+            <div class="field">
+              <label>STANDARD 제공범위</label>
+              <input id="gigD1" placeholder="핵심 진단 + 세팅 1회" />
+            </div>
+            <div class="field">
+              <label>DELUXE 제공범위</label>
+              <input id="gigD2" placeholder="세팅 + 월 10건 관리" />
+            </div>
+            <div class="field">
+              <label>PREMIUM 제공범위</label>
+              <input id="gigD3" placeholder="전담 관리 + 주간 리포트" />
+            </div>
+          </div>
+          <div class="field">
+            <label>자주 묻는 질문 (FAQ · 줄바꿈으로 구분)</label>
+            <textarea id="gigFaq" rows="3" placeholder="Q. 작업 기간은 얼마나 걸리나요? A. 결제 후 영업일 기준 3일 내 초안 전달드립니다."></textarea>
+          </div>
+          <div class="field">
+            <label>주문 전 의뢰인 준비사항</label>
+            <input id="gigReqs" placeholder="예: 업체 링크(URL), 목표 키워드 3개, 참고 레퍼런스 1곳" />
+          </div>
+          <div class="grid3" style="align-items:end;">
+            <div class="field">
+              <label>포트폴리오 이미지 수</label>
+              <input id="gigImgCnt" type="number" value="3" min="0" />
+            </div>
+            <div class="field">
+              <label><input id="gigHasVideo" type="checkbox" style="width:auto;margin-right:4px;" />소개 영상/GIF 있음</label>
+            </div>
+            <div class="field">
+              <button id="btnRunAudit" class="btn btn-blue" style="width:100%;">0~100점 진단 실행</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>📋 진단 결과 & 우선 개선 체크리스트</h2>
+          <div id="auditResult" class="muted">왼쪽 항목을 입력하고 [0~100점 진단 실행]을 눌러주세요.</div>
+        </div>
+      </div>
+    </section>
   </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>#</th><th>등급</th><th>세그먼트/단계</th><th>닉네임/업종</th><th>키워드·URL / 예산</th><th>맞춤 영업 멘트 (1클릭 복사)</th><th>대화방</th><th>발송상태</th>
-      </tr>
-    </thead>
-    <tbody id="tbody"></tbody>
-  </table>
+  <script src="engine.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

@@ -1,10 +1,12 @@
 /**
- * Lightweight all-in-one Kmong CRM v4 analysis engine (100% local, zero server/API needed).
- * - Strict anti-field-shift helpers & partner_id URL builder
- * - 1st-pass SKIP rule filter ('크몽', '매니저', '셀러성장')
- * - Existing-client protection ('발행 완료', '납품', '결제', '작업 완료', '세금계산서')
- * - Agency (B2B wholesale) tagging
- * - Segment-specific custom scripts with anti-direct-deal policy filter
+ * Kmong Simple CRM v2.0.0 — Revenue Conversion Engine (100% local, zero server/API needed)
+ * Incorporates battle-tested Fiverr / Upwork / DM-CRM sales logics:
+ *  1. Stalled-thread SLA triage (REPLY_URGENT / UPSELL_GOLD / HOT 1-3d / WARM 4-14d / COLD 15d+)
+ *  2. Post-delivery golden upsell & 3-tier pricing inquiry templates
+ *  3. Kmong seller fee reverse calculator & 3-tier quote ladder generator
+ *  4. Real-time direct-deal / off-platform policy violation linter (including disguised spellings)
+ *  5. Green-flag / Red-flag 0-10 lead scoring & keyword/industry Win-Rate analytics
+ *  6. Kmong service listing (Gig) 0-100 conversion audit
  */
 (function (global) {
   const clean = (v) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim());
@@ -33,6 +35,50 @@
     ['마케팅/대행', /대행사|마케팅|에이전시|실행사|광고\s*대행|블로그\s*배포|언론\s*홍보/],
   ];
 
+  // Policy violation rules (Fiverr/Kmong off-platform & disguised spelling detector)
+  const POLICY_RULES = [
+    {
+      id: 'phone',
+      severity: 'high',
+      label: '전화번호 / 우회 번호',
+      regex: /01[016789][-.\s]?\d{3,4}[-.\s]?\d{4}|공일공|영일영|공\s*일\s*공/gi,
+      suggestion: '크몽 메시지로 안내드릴게요',
+      reason: '외부 연락처 직접/우회 표기는 계정 제재 위험이 높습니다.',
+    },
+    {
+      id: 'kakao',
+      severity: 'high',
+      label: '카카오톡 / 오픈채팅',
+      regex: /카\s*카\s*오\s*톡|카\s*톡|ㅋ\s*ㅌ|오픈\s*채팅|오픈\s*카톡|옵챗|텔레그램|라인\s*아이디|인스타\s*디엠|DM\s*주세/gi,
+      suggestion: '크몽 채팅창에서 바로 소통 가능해요',
+      reason: '외부 메신저 유도는 크몽 직거래 정책 위반 대상입니다.',
+    },
+    {
+      id: 'bank_direct',
+      severity: 'high',
+      label: '계좌이체 / 직거래 유도',
+      regex: /직거래|외부\s*결제|계좌\s*이체|계좌번호|계좌로\s*입금|무통장\s*입금|수수료\s*빼고|현금\s*결제/gi,
+      suggestion: '크몽 안전결제(맞춤결제창)로 진행해 드릴게요',
+      reason: '외부 결제·수수료 우회 언급은 즉시 페널티 사유입니다.',
+    },
+    {
+      id: 'email',
+      severity: 'high',
+      label: '이메일 주소',
+      regex: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|네이버\s*메일|지메일\s*주소/gi,
+      suggestion: '크몽 파일 첨부 기능으로 전달해 드릴게요',
+      reason: '이메일 주소 공유는 외부 연락처 노출로 감지될 수 있습니다.',
+    },
+    {
+      id: 'external_call',
+      severity: 'medium',
+      label: '외부 통화 / 줌 / 연락처 요청',
+      regex: /연락처\s*(?:남겨|알려|보내|주세)|전화\s*(?:드리|주세|통화)|문자\s*주세|따로\s*연락|줌\s*미팅|구글\s*밋|zoom|디스코드|discord/gi,
+      suggestion: '크몽 안심번호(또는 크몽 메시지)로 상담 가능합니다',
+      reason: '외부 통화/화상 미팅 유도는 크몽 정책 주의 항목입니다.',
+    },
+  ];
+
   function buildInboxUrl(ig, pid) {
     const a = clean(ig);
     const b = clean(pid);
@@ -40,30 +86,198 @@
     return `https://kmong.com/inboxes?inbox_group_id=${a}&partner_id=${b}`;
   }
 
-  function isWithin24Hours(timeText) {
+  /**
+   * Estimate days elapsed from Korean relative/absolute Kmong timestamp.
+   * Returns null if unparseable.
+   */
+  function parseDaysSince(timeText, nowMs = Date.now()) {
     const t = clean(timeText);
-    if (!t) return false;
-    if (/방금|초\s*전|분\s*전|시간\s*전|오전|오후|^\d{1,2}:\d{2}$/.test(t)) return true;
-    const m = t.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
-    if (m) {
-      const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-      return (Date.now() - dt.getTime()) <= 36 * 3600 * 1000;
+    if (!t) return null;
+    if (/방금|초\s*전/.test(t)) return 0;
+    const minM = t.match(/(\d+)\s*분\s*전/);
+    if (minM) return Number(minM[1]) / 1440;
+    const hrM = t.match(/(\d+)\s*시간\s*전/);
+    if (hrM) return Number(hrM[1]) / 24;
+    if (/^(?:오전|오후)\s*\d{1,2}:\d{2}$|^\d{1,2}:\d{2}$/.test(t)) return 0.1;
+    if (/^어제/.test(t)) return 1;
+    if (/^그제/.test(t)) return 2;
+    const dayM = t.match(/(\d+)\s*일\s*전/);
+    if (dayM) return Number(dayM[1]);
+    const wkM = t.match(/(\d+)\s*주\s*전/);
+    if (wkM) return Number(wkM[1]) * 7;
+    const moM = t.match(/(\d+)\s*개월\s*전/);
+    if (moM) return Number(moM[1]) * 30;
+    const yrM = t.match(/(\d+)\s*년\s*전/);
+    if (yrM) return Number(yrM[1]) * 365;
+
+    // YYYY.MM.DD or YY.MM.DD
+    const fullDate = t.match(/(\d{2,4})[./-](\d{1,2})[./-](\d{1,2})/);
+    if (fullDate) {
+      let y = Number(fullDate[1]);
+      if (y < 100) y += 2000;
+      const dt = new Date(y, Number(fullDate[2]) - 1, Number(fullDate[3]));
+      if (!Number.isNaN(dt.getTime())) {
+        return Math.max(0, (nowMs - dt.getTime()) / 86400000);
+      }
     }
-    return false;
+    // MM.DD (assume current year, or previous year if future)
+    const md = t.match(/^(\d{1,2})[./-](\d{1,2})$/);
+    if (md) {
+      const now = new Date(nowMs);
+      let dt = new Date(now.getFullYear(), Number(md[1]) - 1, Number(md[2]));
+      if (dt.getTime() > nowMs + 86400000) {
+        dt = new Date(now.getFullYear() - 1, Number(md[1]) - 1, Number(md[2]));
+      }
+      return Math.max(0, (nowMs - dt.getTime()) / 86400000);
+    }
+    return null;
+  }
+
+  function isWithin24Hours(timeText) {
+    const d = parseDaysSince(timeText);
+    return d != null && d <= 1.2;
   }
 
   function isDormant(timeText) {
-    const t = clean(timeText);
-    if (!t) return false;
-    const dm = t.match(/(\d+)\s*일\s*전/);
-    if (dm && Number(dm[1]) >= 30) return true;
-    if (/개월\s*전/.test(t)) return true;
-    const m = t.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
-    if (m) {
-      const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-      return (Date.now() - dt.getTime()) >= 30 * 86400000;
+    const d = parseDaysSince(timeText);
+    return d != null && d >= 30;
+  }
+
+  /**
+   * Feature 2 + 3: Stalled-Thread SLA Triage & Post-Delivery Upsell Window
+   */
+  function computeSlaBand({ lastMsgAt, lastSender, stage, customerType, outreachStatus }) {
+    if (customerType === '비타깃' || outreachStatus === '제외' || outreachStatus === '전환') {
+      return {
+        band: 'NONE',
+        label: outreachStatus === '전환' ? '전환완료' : '제외',
+        days: parseDaysSince(lastMsgAt),
+        is_overdue_48h: false,
+      };
     }
-    return false;
+
+    const days = parseDaysSince(lastMsgAt);
+    const d = days == null ? 0 : days;
+
+    // Post-delivery golden upsell window (0 ~ 7 days after delivery)
+    if (stage === '납품완료' && d <= 7 && outreachStatus !== '발송완료') {
+      return {
+        band: 'UPSELL_GOLD',
+        label: '납품직후 업셀',
+        days: Number(d.toFixed(1)),
+        is_overdue_48h: d >= 2,
+      };
+    }
+
+    // Buyer sent last message and we haven't replied yet
+    if (lastSender === 'PARTNER' && d <= 14 && outreachStatus === '미발송') {
+      return {
+        band: 'REPLY_URGENT',
+        label: d >= 2 ? '미답변 48h+' : '답변 시급',
+        days: Number(d.toFixed(1)),
+        is_overdue_48h: d >= 2 || d >= 0.25, // >6h unanswered buyer message flags attention
+      };
+    }
+
+    // Quoted / active lead silent for 1 ~ 3 days -> HOT golden follow-up window
+    if (d >= 1 && d <= 3.5) {
+      return {
+        band: 'HOT',
+        label: `HOT (${Math.max(1, Math.round(d))}일)`,
+        days: Number(d.toFixed(1)),
+        is_overdue_48h: d >= 2 && outreachStatus === '미발송',
+      };
+    }
+
+    // 4 ~ 14 days silent -> WARM context refresh needed
+    if (d > 3.5 && d <= 14.5) {
+      return {
+        band: 'WARM',
+        label: `WARM (${Math.round(d)}일)`,
+        days: Number(d.toFixed(1)),
+        is_overdue_48h: outreachStatus === '미발송',
+      };
+    }
+
+    // 15+ days -> COLD fresh-angle re-entry
+    if (d > 14.5) {
+      return {
+        band: 'COLD',
+        label: `COLD (${Math.round(d)}일+)`,
+        days: Number(d.toFixed(1)),
+        is_overdue_48h: false,
+      };
+    }
+
+    return {
+      band: 'ACTIVE',
+      label: '오늘 활성',
+      days: Number(d.toFixed(1)),
+      is_overdue_48h: false,
+    };
+  }
+
+  /**
+   * Feature 5: Green-Flag / Red-Flag 0-10 Lead Scoring
+   */
+  function scoreLeadSignals(room, messages = [], meta = {}) {
+    const fullText = messages.map((m) => m.body || '').join('\n') || clean(room.last_msg_preview);
+    const partnerText = messages.filter((m) => m.sender === 'PARTNER').map((m) => m.body || '').join('\n') || clean(room.last_msg_preview);
+    const safeText = fullText.replace(NEGATIVE_ORDER_RE, ' ');
+
+    let score = 5.0;
+    const greenFlags = [];
+    const redFlags = [];
+
+    if (meta.isAgency) {
+      score += 2.0;
+      greenFlags.push('대행사/월 반복물량 (+2)');
+    }
+    if (meta.hasDelivered || meta.hasPaid) {
+      score += 2.0;
+      greenFlags.push('실제 결제·납품 이력 (+2)');
+    }
+    if (meta.budgets) {
+      score += 1.5;
+      greenFlags.push('구체적 예산 언급 (+1.5)');
+    }
+    if (meta.refs) {
+      score += 1.0;
+      greenFlags.push('URL·키워드 구체 공유 (+1)');
+    }
+    if (/일정|마감|까지|이번\s*주|다음\s*주|월\s*\d+회|장기|꾸준히|정기/.test(partnerText)) {
+      score += 1.0;
+      greenFlags.push('구체적 일정·지속 니즈 (+1)');
+    }
+    if (messages.length >= 6) {
+      score += 0.5;
+      greenFlags.push('깊은 상담 진행 (+0.5)');
+    }
+    if (room.is_starred) {
+      score += 0.5;
+      greenFlags.push('즐겨찾기 (+0.5)');
+    }
+
+    // Red flags
+    if (/최저가|제일\s*싼|가장\s*저렴|무료로|공짜|서비스로\s*해주|깎아/.test(partnerText)) {
+      score -= 2.0;
+      redFlags.push('초저가/할인 압박 (-2)');
+    }
+    if (/오늘\s*당장|지금\s*바로\s*끝|몇\s*시간\s*내|당일\s*마감/.test(partnerText) && !meta.hasPaid) {
+      score -= 1.0;
+      redFlags.push('초급박 납기 (-1)');
+    }
+    if (messages.length <= 2 && partnerText.length <= 18 && /얼마|가격|견적|문의/.test(partnerText) && !meta.hasPaid && !meta.hasDelivered) {
+      score -= 1.0;
+      redFlags.push('단답 가격 찔러보기 (-1)');
+    }
+    if (/환불|취소|불만|클레임/.test(safeText) && !meta.hasDelivered) {
+      score -= 1.5;
+      redFlags.push('취소/환불 리스크 (-1.5)');
+    }
+
+    const finalScore = Math.max(0, Math.min(10, Math.round(score * 10) / 10));
+    return { score: finalScore, greenFlags, redFlags };
   }
 
   function extractRefs(messages) {
@@ -83,17 +297,32 @@
     return found.slice(0, 5).join(', ');
   }
 
-  function buildScript({ nickname, customerType, stage, industry, refs, lastPartnerMsg }) {
+  /**
+   * Feature 2 + 3: Context & SLA-aware script builder
+   */
+  function buildScript({ nickname, customerType, stage, industry, refs, lastPartnerMsg, slaBand, isPriceQuestion }) {
     if (customerType === '비타깃') return '';
     const name = clean(nickname) ? `${clean(nickname).split(/\s+/)[0].slice(0, 15)}님` : '고객님';
+    const topic = refs || (industry ? `${industry} 작업` : '진행 건');
 
     let raw = '';
-    if (customerType === '대행사') {
+    if (slaBand === 'UPSELL_GOLD') {
+      // Fiverr Post-Delivery Upsell template (non-pushy, < 110 words)
+      raw = `안녕하세요 ${name}, 지난번 전달드린 [${topic}] 결과물은 만족스럽게 활용하고 계신가요?\n혹시 다음 달 유지·보완이나 연관 추가 작업이 필요하실 때 기존 고객 전용 패키지로 가볍게 이어서 챙겨드릴 수 있어 편하게 말씀 남겨주세요!`;
+    } else if (customerType === '대행사') {
       const focus = industry ? `(${industry}) ` : '';
       raw = `안녕하세요 ${name}, ${focus}클라이언트 프로젝트 실행 파트너가 필요하실 때 월 물량 기준 도매 단가와 전용 마감 라인으로 협업 가능합니다.\n필요하신 월 건수나 주력 업종만 크몽 메시지로 남겨주시면 대행사 전용 단가표 바로 안내드리겠습니다.`;
     } else if (customerType === '기존거래처') {
-      const topic = refs || (industry ? `${industry} 작업` : '지난 진행 건');
-      raw = `안녕하세요 ${name}, 지난번 진행해 드린 [${topic}] 건은 잘 운영되고 계신가요?\n기존 거래 고객님 대상으로 현재 노출·색인 상태 무료 점검을 도와드리고 있는데, 확인 후 보완이나 연장·추가 진행안까지 가볍게 정리해 드릴까요?`;
+      raw = `안녕하세요 ${name}, 지난번 진행해 드린 [${topic}] 건은 잘 운영되고 계신가요?\n기존 거래 고객님 대상으로 현재 노출·상태 무료 점검을 도와드리고 있는데, 확인 후 보완이나 연장 진행안까지 가볍게 정리해 드릴까요?`;
+    } else if (isPriceQuestion && (slaBand === 'REPLY_URGENT' || slaBand === 'ACTIVE')) {
+      // Fiverr 3-tier pricing reply + 1 clarifying question
+      raw = `안녕하세요 ${name}, 문의 감사합니다! 진행 범위에 따라 라이트(핵심 단건) / 스탠다드(표준 추천) / 프리미엄(집중·관리 포함) 3단계로 맞춤 구성해 드리고 있습니다.\n정확한 견적 안내를 위해 원하시는 목표(또는 참고 링크/일정) 1가지만 크몽 메시지로 알려주실 수 있을까요?`;
+    } else if (slaBand === 'HOT') {
+      // 1-3d golden window polite bump
+      raw = `안녕하세요 ${name}, 지난번 안내드린 [${topic}] 견적 관련해 혹시 검토 중 궁금하시거나 일정·범위 조율이 필요한 부분이 있으실까요?\n예산에 맞춰 가볍게 시작하는 옵션도 가능하니 편하게 말씀 주세요!`;
+    } else if (slaBand === 'COLD') {
+      // 15d+ fresh-angle re-entry
+      raw = `안녕하세요 ${name}, 예전에 문의 주셨던 ${industry || '프로젝트'} 관련해 최근 트렌드와 성과 사례가 업데이트되어 안부차 인사드립니다.\n혹시 지금 시점에 다시 검토 중이시라면 현재 상태 1포인트 무료 진단부터 부담 없이 봐드릴까요?`;
     } else {
       const quote = clean(lastPartnerMsg).slice(0, 42);
       const l1 = quote
@@ -106,6 +335,325 @@
       }
     }
     return raw.replace(DIRECT_DEAL_RE, '크몽 메시지').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  function getQuickTemplates(room = {}, analysis = {}) {
+    const nick = clean(room.nickname) ? `${clean(room.nickname).split(/\s+/)[0].slice(0, 15)}님` : '고객님';
+    const topic = analysis.mentioned_keywords_or_urls || (analysis.industry ? `${analysis.industry} 작업` : '문의 건');
+    return [
+      {
+        id: 'recommended',
+        label: '맞춤 추천 멘트',
+        text: analysis.custom_script || buildScript({ nickname: room.nickname, customerType: analysis.customer_type || '실광고주', stage: analysis.stage || '단순문의', industry: analysis.industry || '', refs: analysis.mentioned_keywords_or_urls || '', lastPartnerMsg: room.last_msg_preview || '', slaBand: analysis.sla_band || 'WARM' }),
+      },
+      {
+        id: 'pricing3tier',
+        label: '가격문의 3단 응답',
+        text: `안녕하세요 ${nick}, 문의 감사합니다! 진행 범위에 따라 [라이트(단건)] / [스탠다드(표준 추천)] / [프리미엄(집중+관리)] 3가지로 구성해 드리고 있습니다.\n딱 맞는 패키지를 추천드릴 수 있게 원하시는 목표나 참고 링크 1가지만 크몽 메시지로 알려주실까요?`,
+      },
+      {
+        id: 'upsell',
+        label: '납품 직후 업셀',
+        text: `안녕하세요 ${nick}, 전달드린 [${topic}] 결과물은 잘 적용되셨나요?\n기존 고객님께는 다음 달 유지·보완이나 연관 추가 작업을 전용 조건으로 챙겨드리고 있으니 필요하실 때 편하게 말씀 주세요!`,
+      },
+      {
+        id: 'bump48h',
+        label: '48h 견적 리마인드',
+        text: `안녕하세요 ${nick}, 앞서 안내드린 [${topic}] 건 검토 중 궁금하신 점이나 범위·일정 조정이 필요하신 부분 있으실까요?\n부담 없는 라이트 옵션부터 시작도 가능하니 편하게 의견 남겨주세요!`,
+      },
+    ];
+  }
+
+  /**
+   * Feature 4A: Kmong Fee Reverse Calculator & 3-Tier Quote Ladder
+   * Kmong standard tiered commission estimate (VAT 10% included option)
+   */
+  function estimateKmongFee(grossPrice) {
+    const g = Math.max(0, Number(grossPrice) || 0);
+    // Kmong tiered fee structure (approximate):
+    // <= 500,000 KRW: 20%, 500,001 ~ 2,000,000 KRW: 12%, > 2,000,000 KRW: 6%
+    let fee = 0;
+    if (g <= 500000) {
+      fee = g * 0.20;
+    } else if (g <= 2000000) {
+      fee = 500000 * 0.20 + (g - 500000) * 0.12;
+    } else {
+      fee = 500000 * 0.20 + 1500000 * 0.12 + (g - 2000000) * 0.06;
+    }
+    return Math.round(fee);
+  }
+
+  function calcKmongQuote(targetNet, options = {}) {
+    const net = Math.max(10000, Math.round(Number(targetNet) || 0));
+    const hours = Math.max(0, Number(options.hours) || 0);
+    const customFeeRate = options.feeRate != null && options.feeRate !== '' ? Number(options.feeRate) / 100 : null;
+
+    let gross;
+    let fee;
+    if (customFeeRate != null && customFeeRate >= 0 && customFeeRate < 0.9) {
+      gross = Math.ceil((net / (1 - customFeeRate)) / 1000) * 1000;
+      fee = Math.round(gross * customFeeRate);
+    } else {
+      // Binary search for gross such that gross - estimateKmongFee(gross) >= net
+      let lo = net;
+      let hi = Math.ceil(net * 1.4);
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (mid - estimateKmongFee(mid) >= net) hi = mid;
+        else lo = mid + 1;
+      }
+      gross = Math.ceil(lo / 1000) * 1000;
+      fee = estimateKmongFee(gross);
+    }
+
+    const actualNet = gross - fee;
+    const effectiveFeePct = gross > 0 ? Math.round((fee / gross) * 1000) / 10 : 0;
+    const hourlyNet = hours > 0 ? Math.round(actualNet / hours) : 0;
+
+    // 3-tier price ladder (Psychological anchoring: Basic 0.7x, Standard 1.0x [Anchor], Premium 1.6x)
+    const roundMan = (v) => Math.max(10000, Math.round(v / 10000) * 10000);
+    const basicPrice = roundMan(gross * 0.7);
+    const standardPrice = roundMan(gross);
+    const premiumPrice = roundMan(gross * 1.6);
+
+    const fmt = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
+    const quoteText = [
+      '요청하신 내용 기준으로 3가지 옵션을 정리해 드립니다. (크몽 안전결제 기준)',
+      `1) 라이트 (${fmt(basicPrice)}) : 핵심 필수 작업 중심 · 빠른 1차 테스트용`,
+      `2) 스탠다드 ★추천 (${fmt(standardPrice)}) : 표준 풀패키지 + 수정·피드백 포함`,
+      `3) 프리미엄 (${fmt(premiumPrice)}) : 우선 마감 + 심화 확장 작업 + 사후 점검 포함`,
+      '원하시는 옵션을 말씀해 주시면 바로 맞춤결제창 열어드리겠습니다!',
+    ].join('\n');
+
+    return {
+      targetNet: net,
+      grossPrice: gross,
+      feeAmount: fee,
+      effectiveFeePct,
+      actualNet,
+      hourlyNet,
+      ladder: { basic: basicPrice, standard: standardPrice, premium: premiumPrice },
+      quoteText,
+    };
+  }
+
+  /**
+   * Feature 4B: Real-Time Direct-Deal / Policy Violation Linter
+   */
+  function lintMessage(text) {
+    const src = String(text || '');
+    if (!src.trim()) return { safe: true, issues: [], sanitized: '' };
+
+    const issues = [];
+    let sanitized = src;
+
+    for (const rule of POLICY_RULES) {
+      const re = new RegExp(rule.regex.source, rule.regex.flags);
+      let m;
+      const seenMatches = new Set();
+      while ((m = re.exec(src)) !== null) {
+        const matched = m[0];
+        const key = matched.toLowerCase();
+        if (!seenMatches.has(key)) {
+          seenMatches.add(key);
+          issues.push({
+            id: rule.id,
+            severity: rule.severity,
+            label: rule.label,
+            matched,
+            suggestion: rule.suggestion,
+            reason: rule.reason,
+          });
+        }
+      }
+      sanitized = sanitized.replace(new RegExp(rule.regex.source, rule.regex.flags), rule.suggestion);
+    }
+
+    return {
+      safe: issues.length === 0,
+      highCount: issues.filter((i) => i.severity === 'high').length,
+      issues,
+      sanitized: sanitized.replace(/\s{2,}/g, ' ').trim(),
+    };
+  }
+
+  /**
+   * Feature 5B: Win-Rate & Funnel Analytics
+   */
+  function computeWinRates(items = []) {
+    const actionable = items.filter((it) => it && it.analysis && it.analysis.priority_grade !== 'SKIP' && it.outreach_status !== '제외');
+    const total = actionable.length;
+    const sent = actionable.filter((it) => ['발송완료', '회신', '전환'].includes(it.outreach_status)).length;
+    const replied = actionable.filter((it) => ['회신', '전환'].includes(it.outreach_status)).length;
+    const won = actionable.filter((it) => it.outreach_status === '전환').length;
+    const overdue48h = actionable.filter((it) => it.analysis && it.analysis.is_overdue_48h && it.outreach_status === '미발송').length;
+    const upsellGold = actionable.filter((it) => it.analysis && it.analysis.sla_band === 'UPSELL_GOLD' && it.outreach_status !== '전환').length;
+
+    const pct = (num, den) => (den > 0 ? Math.round((num / den) * 1000) / 10 : 0);
+
+    const groupStats = (keyFn) => {
+      const map = new Map();
+      for (const it of actionable) {
+        const k = keyFn(it) || '미분류';
+        if (!map.has(k)) map.set(k, { name: k, total: 0, sent: 0, replied: 0, won: 0 });
+        const row = map.get(k);
+        row.total += 1;
+        if (['발송완료', '회신', '전환'].includes(it.outreach_status)) row.sent += 1;
+        if (['회신', '전환'].includes(it.outreach_status)) row.replied += 1;
+        if (it.outreach_status === '전환') row.won += 1;
+      }
+      return Array.from(map.values())
+        .map((r) => ({
+          ...r,
+          replyRate: pct(r.replied, r.sent || r.total),
+          winRate: pct(r.won, r.sent || r.total),
+        }))
+        .sort((a, b) => (b.won - a.won) || (b.winRate - a.winRate) || (b.total - a.total));
+    };
+
+    // Keyword win-rate tracking
+    const kwMap = new Map();
+    for (const it of actionable) {
+      const rawRefs = (it.analysis && it.analysis.mentioned_keywords_or_urls) || '';
+      const tokens = rawRefs.split(/[,/]+/).map(clean).filter((t) => t.length >= 2 && !/^https?:\/\//i.test(t));
+      for (const kw of tokens) {
+        if (!kwMap.has(kw)) kwMap.set(kw, { keyword: kw, total: 0, won: 0 });
+        const entry = kwMap.get(kw);
+        entry.total += 1;
+        if (it.outreach_status === '전환') entry.won += 1;
+      }
+    }
+    const topKeywords = Array.from(kwMap.values())
+      .map((k) => ({ ...k, winRate: pct(k.won, k.total) }))
+      .sort((a, b) => (b.won - a.won) || (b.total - a.total))
+      .slice(0, 10);
+
+    return {
+      funnel: {
+        total,
+        sent,
+        replied,
+        won,
+        overdue48h,
+        upsellGold,
+        sendRate: pct(sent, total),
+        replyRate: pct(replied, sent),
+        winRate: pct(won, sent || total),
+      },
+      byIndustry: groupStats((it) => it.analysis && it.analysis.industry),
+      bySegment: groupStats((it) => it.analysis && it.analysis.customer_type),
+      bySla: groupStats((it) => (it.analysis && it.analysis.sla_label) || '일반'),
+      topKeywords,
+    };
+  }
+
+  /**
+   * Feature 6: Kmong Service Listing (Gig) 0-100 Conversion Audit
+   * 7-category rubric adapted from fiverr-gig-optimizer
+   */
+  function auditGigListing(input = {}) {
+    const title = clean(input.title);
+    const tags = String(input.tags || '').split(/[,\n#]+/).map(clean).filter(Boolean);
+    const desc = String(input.description || '').trim();
+    const pBasic = Number(input.basicPrice) || 0;
+    const pStd = Number(input.standardPrice) || 0;
+    const pPrem = Number(input.premiumPrice) || 0;
+    const dBasic = clean(input.basicDesc);
+    const dStd = clean(input.standardDesc);
+    const dPrem = clean(input.premiumDesc);
+    const faq = String(input.faq || '').trim();
+    const reqs = String(input.requirements || '').trim();
+    const mediaCount = Number(input.imageCount) || 0;
+    const hasVideo = Boolean(input.hasVideo);
+
+    const fixes = [];
+    const breakdown = [];
+
+    // 1. Title (20 pts)
+    let titlePts = 0;
+    if (title.length >= 12 && title.length <= 45) titlePts += 8;
+    else if (title.length > 0) {
+      titlePts += 4;
+      fixes.push(title.length < 12 ? '제목이 너무 짧습니다 (15~40자 권장, 타깃+결과물 명시).' : `제목이 깁니다(${title.length}자). 모바일에서 잘리지 않게 40자 이내로 압축하세요.`);
+    } else {
+      fixes.push('서비스 제목을 입력하세요.');
+    }
+    if (/\d+|무료|보장|맞춤|전문|전환|매출|상위|완성|리포트|진단/.test(title)) titlePts += 6;
+    else fixes.push('제목에 숫자(예: 3일 완성, 10건) 또는 고객이 얻는 구체적 결과(전환·상위노출·리포트)를 넣으세요.');
+    if (!/해드립니다|최선|정성껏|저렴/.test(title) && title.length > 0) titlePts += 6;
+    else if (title.length > 0) fixes.push('제목의 추상 표현("최선/정성껏/저렴")을 구체적 성과 표현으로 바꾸세요.');
+    breakdown.push({ name: '제목 명확성·훅', score: titlePts, max: 20 });
+
+    // 2. Tags (15 pts)
+    let tagPts = 0;
+    if (tags.length >= 5) tagPts += 10;
+    else if (tags.length >= 3) {
+      tagPts += 6;
+      fixes.push(`검색 태그가 ${tags.length}개입니다. 크몽 검색 노출을 위해 5개 꽉 채우세요.`);
+    } else {
+      fixes.push('검색 태그를 최소 5개(핵심 키워드 + 세부 업종/목적 키워드) 입력하세요.');
+    }
+    const longTags = tags.filter((t) => t.length > 15);
+    if (tags.length > 0 && longTags.length === 0) tagPts += 5;
+    else if (longTags.length > 0) fixes.push(`태그가 너무 깁니다: ${longTags.join(', ')} (짧은 검색어 권장).`);
+    breakdown.push({ name: '검색 태그 최적화', score: tagPts, max: 15 });
+
+    // 3. Description (15 pts)
+    let descPts = 0;
+    if (desc.length >= 350) descPts += 5;
+    else fixes.push(`상세 설명이 짧습니다(${desc.length}자). 최소 350자 이상으로 대상·제공내역·진행절차를 담으세요.`);
+    const bullets = (desc.match(/(?:^|\n)\s*(?:[-•*✅✔▶]|\d+[.)])/g) || []).length;
+    if (bullets >= 3) descPts += 5;
+    else fixes.push('상세 설명에 글머리 기호(•, -, ✅) 3개 이상으로 제공 항목을 스캔하기 쉽게 정리하세요.');
+    if (/문의|메시지|상담|진단|요청/.test(desc)) descPts += 5;
+    else fixes.push('설명 하단에 명확한 행동유도(CTA: "결제 전 크몽 메시지로 링크 1개 보내주시면 무료 진단")를 넣으세요.');
+    breakdown.push({ name: '상세설명·CTA', score: descPts, max: 15 });
+
+    // 4. 3-Tier Packages (20 pts)
+    let pkgPts = 0;
+    if (pBasic > 0 && pStd > pBasic && pPrem > pStd) pkgPts += 10;
+    else fixes.push('3단 패키지 가격이 STANDARD < DELUXE < PREMIUM 순으로 명확히 올라가게 구성하세요 (객단가 상승 핵심).');
+    if (dBasic.length >= 10 && dStd.length >= 10 && dPrem.length >= 10 && dBasic !== dStd && dStd !== dPrem) pkgPts += 10;
+    else fixes.push('3개 패키지의 제공 범위·차별화 포인트를 각각 다르게 구체적으로 적어주세요.');
+    breakdown.push({ name: '3단 패키지 차별화', score: pkgPts, max: 20 });
+
+    // 5. FAQ (10 pts)
+    const faqLines = faq.split(/\n+/).map(clean).filter((l) => l.length >= 15);
+    let faqPts = 0;
+    if (faqLines.length >= 4) faqPts = 10;
+    else if (faqLines.length >= 2) {
+      faqPts = 6;
+      fixes.push('FAQ(자주 묻는 질문)를 최소 3~4세트(환불/수정/준비물/기간) 추가해 구매 망설임을 없애세요.');
+    } else {
+      fixes.push('FAQ가 부족합니다. 의뢰인이 가장 많이 묻는 질문 3개 이상을 미리 답해두면 문의 전환율이 올라갑니다.');
+    }
+    breakdown.push({ name: '자주 묻는 질문(FAQ)', score: faqPts, max: 10 });
+
+    // 6. Buyer Requirements (10 pts)
+    let reqPts = 0;
+    if (reqs.length >= 30) reqPts = 10;
+    else if (reqs.length >= 10) {
+      reqPts = 5;
+      fixes.push('주문 전 의뢰인 준비사항(URL, 타깃, 참고 레퍼런스 등)을 좀 더 구체화하세요.');
+    } else {
+      fixes.push('주문 전 의뢰인 준비사항을 추가하면 불필요한 왕복과 작업 지연을 막을 수 있습니다.');
+    }
+    breakdown.push({ name: '사전 준비사항', score: reqPts, max: 10 });
+
+    // 7. Visuals & Policy Cleanliness (10 pts)
+    let visPts = 0;
+    const lintCheck = lintMessage(`${title}\n${desc}\n${faq}`);
+    if (mediaCount >= 3) visPts += 4;
+    else fixes.push('포트폴리오·결과물 이미지를 최소 3장 이상(전/후 비교 또는 성과 캡처 포함) 등록하세요.');
+    if (hasVideo) visPts += 3;
+    else fixes.push('30초 이내 서비스 소개 영상/GIF를 추가하면 상위 경쟁자 대비 클릭률이 크게 올라갑니다.');
+    if (lintCheck.safe) visPts += 3;
+    else fixes.push(`정책 위반 의심 표현 감지됨: ${lintCheck.issues.map((i) => i.matched).join(', ')} → 즉시 제거하세요.`);
+    breakdown.push({ name: '포트폴리오·정책안전', score: visPts, max: 10 });
+
+    const totalScore = breakdown.reduce((s, b) => s + b.score, 0);
+    const grade = totalScore >= 90 ? 'S' : totalScore >= 80 ? 'A' : totalScore >= 70 ? 'B' : totalScore >= 55 ? 'C' : 'D';
+    return { totalScore, grade, breakdown, fixes, lintIssues: lintCheck.issues };
   }
 
   function analyzeLead(room, messages = []) {
@@ -125,6 +673,13 @@
         custom_script: '',
         is_hot_24h: false,
         msg_count: messages.length,
+        lead_score: 0,
+        green_flags: [],
+        red_flags: ['플랫폼 알림 계정'],
+        sla_band: 'NONE',
+        sla_label: '제외',
+        days_since_last: null,
+        is_overdue_48h: false,
       };
     }
 
@@ -137,6 +692,7 @@
     const hasPaid = PAID_RE.test(safeText) || hasOrder;
     const isAgency = AGENCY_RE.test(combined);
     const hasQuote = /견적|단가|비용|금액|예산|패키지|일정|납기|제안/.test(safeText);
+    const isPriceQuestion = /얼마|가격|견적|비용|단가/.test(clean(room.last_msg_preview) || safeText.slice(-120));
 
     let industry = '';
     for (const [label, re] of INDUSTRIES) {
@@ -171,6 +727,21 @@
       grade = 'C';
     }
 
+    const sla = computeSlaBand({
+      lastMsgAt: room.last_msg_at,
+      lastSender: room.last_sender,
+      stage,
+      customerType,
+      outreachStatus: room.outreach_status || '미발송',
+    });
+
+    // Promote grade if urgent unanswered or golden post-delivery upsell
+    if ((sla.band === 'UPSELL_GOLD' || sla.band === 'REPLY_URGENT') && grade !== 'S') {
+      grade = 'S';
+    }
+
+    const scoring = scoreLeadSignals(room, messages, { isAgency, hasDelivered, hasPaid, budgets, refs });
+
     const dropParts = [];
     if (/비싸|부담|예산|할인|네고/.test(safeText)) dropParts.push('예산 부담');
     if (/내부\s*검토|대표님|팀장|회의|상의/.test(safeText)) dropParts.push('내부 검토');
@@ -179,8 +750,12 @@
     const dropReason = dropParts.join(', ');
 
     let strategy = '';
-    if (customerType === '대행사') strategy = '대행사(B2B도매) · 월 물량 실행 파트너 협업 제안';
-    else if (customerType === '기존거래처') strategy = '기존거래처 · 노출/색인 무료 점검 후 연장·추가 제안';
+    if (sla.band === 'UPSELL_GOLD') strategy = '납품직후 골든타임 · 비영업 톤 월관리/추가 업셀 제안';
+    else if (sla.band === 'REPLY_URGENT') strategy = '응답 시급 · 3단 패키지 요약 + 니즈 확인 질문 1개 즉시 답변';
+    else if (customerType === '대행사') strategy = '대행사(B2B도매) · 월 물량 실행 파트너 협업 제안';
+    else if (customerType === '기존거래처') strategy = '기존거래처 · 노출/상태 무료 점검 후 연장·추가 제안';
+    else if (sla.band === 'HOT') strategy = '견적 후 1~3일 골든타임 · 가벼운 리마인드 & 라이트 옵션 제시';
+    else if (sla.band === 'COLD') strategy = '장기 잠수(15일+) · 최신 사례/트렌드 명분으로 재진입';
     else if (stage === '견적이탈') strategy = '견적이탈 실광고주 · 니즈 1줄 인용 + 무료 진단 1포인트';
     else strategy = '초기/휴면 리드 · 무료 진단 1포인트로 대화 재개';
 
@@ -194,6 +769,8 @@
       industry,
       refs,
       lastPartnerMsg,
+      slaBand: sla.band,
+      isPriceQuestion,
     });
 
     return {
@@ -208,6 +785,13 @@
       custom_script: customScript,
       is_hot_24h: isWithin24Hours(room.last_msg_at),
       msg_count: messages.length,
+      lead_score: scoring.score,
+      green_flags: scoring.greenFlags,
+      red_flags: scoring.redFlags,
+      sla_band: sla.band,
+      sla_label: sla.label,
+      days_since_last: sla.days,
+      is_overdue_48h: sla.is_overdue_48h,
     };
   }
 
@@ -216,6 +800,15 @@
     STATUS_BADGE_RE,
     ORDER_EVENT_RE,
     buildInboxUrl,
+    parseDaysSince,
+    computeSlaBand,
+    scoreLeadSignals,
+    getQuickTemplates,
+    estimateKmongFee,
+    calcKmongQuote,
+    lintMessage,
+    computeWinRates,
+    auditGigListing,
     analyzeLead,
     clean,
   };

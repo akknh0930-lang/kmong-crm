@@ -551,7 +551,10 @@
           // Do not save an incomplete record if aborted by 403/429 or manual stop
           if (rateLimitedStatus || aborted) break;
 
-          const analysis = eng.analyzeLead(room, msgs);
+          const analysis = eng.analyzeLead(
+            { ...room, outreach_status: (prev && prev.outreach_status) || '미발송' },
+            msgs
+          );
           const preservedStatus = (prev && prev.outreach_status && prev.outreach_status !== '미발송')
             ? prev.outreach_status
             : (analysis.priority_grade === 'SKIP' ? '제외' : '미발송');
@@ -560,6 +563,8 @@
             ...room,
             crawl_status: opened ? 'DONE' : 'ERROR',
             outreach_status: preservedStatus,
+            memo: (prev && prev.memo) || '',
+            manual_stage: (prev && prev.manual_stage) || '',
             analysis,
             updated_at: new Date().toISOString(),
           });

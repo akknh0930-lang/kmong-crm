@@ -1,5 +1,7 @@
 const STORAGE_KEY = 'kmong_simple_crm_db';
+const GIG_DRAFT_KEY = 'kmong_gig_audit_draft';
 const STATUSES = ['미발송', '발송완료', '회신', '전환', '제외'];
+const E = () => window.KmongSimpleEngine;
 
 let allItems = [];
 let savedAt = '';
@@ -14,32 +16,91 @@ function escHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-function getActionable() {
-  return allItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP' && it.outreach_status !== '제외');
+function hydrateAnalysis(it) {
+  // Backfill v2.0 fields gracefully for items collected under v1.x
+  const a = it.analysis || {};
+  if (a.sla_band == null && E()) {
+    const sla = E().computeSlaBand({
+      lastMsgAt: it.last_msg_at,
+      lastSender: it.last_sender,
+      stage: it.manual_stage || a.stage,
+      customerType: a.customer_type,
+      outreachStatus: it.outreach_status || '미발송',
+    });
+    a.sla_band = sla.band;
+    a.sla_label = sla.label;
+    a.days_since_last = sla.days;
+    a.is_overdue_48h = sla.is_overdue_48h;
+  }
+  if (a.lead_score == null && E()) {
+    const sc = E().scoreLeadSignals(it, [], {
+      isAgency: a.customer_type === '대행사',
+      hasDelivered: a.stage === '납품완료',
+      hasPaid: a.customer_type === '기존거래처',
+      budgets: a.estimated_budget,
+      refs: a.mentioned_keywords_or_urls,
+    });
+    a.lead_score = sc.score;
+    a.green_flags = sc.greenFlags;
+    a.red_flags = sc.redFlags;
+  }
+  it.analysis = a;
+  return it;
 }
 
-function render() {
+function getActionable() {
+  return allItems
+    .map(hydrateAnalysis)
+    .filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP' && it.outreach_status !== '제외');
+}
+
+async function saveAll() {
+  await chrome.storage.local.set({ [STORAGE_KEY]: { savedAt, count: allItems.length, items: allItems } });
+  try { chrome.runtime.sendMessage({ type: 'REFRESH_BADGE' }); } catch (_) {}
+}
+
+function slaClass(band, isOverdue) {
+  if (band === 'REPLY_URGENT' || isOverdue) return 'sla-urgent';
+  if (band === 'UPSELL_GOLD') return 'sla-upsell';
+  if (band === 'HOT') return 'sla-hot';
+  if (band === 'WARM') return 'sla-warm';
+  return 'sla-cold';
+}
+
+function renderQueue() {
   const actionable = getActionable();
   const q = searchQuery.trim().toLowerCase();
 
   const filtered = actionable.filter((it) => {
     const a = it.analysis || {};
     if (currentFilter === 'UNSENT' && it.outreach_status && it.outreach_status !== '미발송') return false;
-    if (currentFilter === 'HOT' && !a.is_hot_24h) return false;
+    if (currentFilter === 'URGENT' && !(a.is_overdue_48h || a.sla_band === 'REPLY_URGENT')) return false;
+    if (currentFilter === 'UPSELL_GOLD' && a.sla_band !== 'UPSELL_GOLD') return false;
+    if (['HOT', 'WARM', 'COLD'].includes(currentFilter) && a.sla_band !== currentFilter) return false;
     if ((currentFilter === 'S' || currentFilter === 'A') && a.priority_grade !== currentFilter) return false;
     if ((currentFilter === '기존거래처' || currentFilter === '대행사') && a.customer_type !== currentFilter) return false;
     if (q) {
-      const hay = `${it.nickname} ${a.industry} ${a.mentioned_keywords_or_urls} ${a.custom_script}`.toLowerCase();
+      const hay = `${it.nickname} ${a.industry} ${a.mentioned_keywords_or_urls} ${a.custom_script} ${it.memo || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 
-  const sCnt = actionable.filter((it) => it.analysis.priority_grade === 'S').length;
-  const hotCnt = actionable.filter((it) => it.analysis.is_hot_24h).length;
-  const sentCnt = actionable.filter((it) => it.outreach_status && it.outreach_status !== '미발송').length;
+  // Sort urgent / upsell / highest lead_score first inside each grade
+  const slaRank = { REPLY_URGENT: 0, UPSELL_GOLD: 1, HOT: 2, WARM: 3, ACTIVE: 4, COLD: 5, NONE: 6 };
+  filtered.sort((x, y) => {
+    const ax = x.analysis || {};
+    const ay = y.analysis || {};
+    const rx = slaRank[ax.sla_band] ?? 6;
+    const ry = slaRank[ay.sla_band] ?? 6;
+    if (rx !== ry) return rx - ry;
+    return (ay.lead_score || 0) - (ax.lead_score || 0);
+  });
+
+  const stats = E() ? E().computeWinRates(allItems) : null;
+  const f = stats ? stats.funnel : { overdue48h: 0, upsellGold: 0, winRate: 0, sent: 0, won: 0 };
   document.getElementById('meta').textContent =
-    `표시 ${filtered.length}명 / 전체 영업대상 ${actionable.length}명 (S급 ${sCnt} · 24h 핫리드 ${hotCnt} · 발송완료 ${sentCnt}) · 최근 갱신: ${savedAt || '-'}`;
+    `표시 ${filtered.length}명 / 영업대상 ${actionable.length}명 · 🚨 48h경보 ${f.overdue48h}명 · 💎 업셀골든 ${f.upsellGold}명 · 전환 ${f.won}건 (${f.winRate}%) · 갱신: ${savedAt || '-'}`;
 
   const tbody = document.getElementById('tbody');
   tbody.innerHTML = '';
@@ -50,16 +111,29 @@ function render() {
     if (it.outreach_status && it.outreach_status !== '미발송') tr.className = 'sent';
 
     const opts = STATUSES.map((st) => `<option value="${st}" ${it.outreach_status === st ? 'selected' : ''}>${st}</option>`).join('');
+    const greenHtml = (a.green_flags || []).map((g) => `<span class="flag-g">🟢 ${escHtml(g)}</span>`).join('');
+    const redHtml = (a.red_flags || []).map((r) => `<span class="flag-r">🔴 ${escHtml(r)}</span>`).join('');
+    const stageText = it.manual_stage || a.stage || '-';
+
     tr.innerHTML = `
       <td>${idx + 1}</td>
       <td>
         <span class="pill g-${escHtml(a.priority_grade)}">${escHtml(a.priority_grade)}급</span>
-        ${a.is_hot_24h ? '<br><span class="pill hot">24h HOT</span>' : ''}
+        <span class="pill score-pill">${a.lead_score != null ? a.lead_score : '-'}점</span><br/>
+        <span class="pill ${slaClass(a.sla_band, a.is_overdue_48h)}">${escHtml(a.sla_label || '일반')}</span>
       </td>
-      <td><span class="pill seg">${escHtml(a.customer_type)}</span><br><span class="muted">${escHtml(a.stage)}</span></td>
-      <td><strong>${escHtml(it.nickname || it.inbox_group_id)}</strong><br><span class="muted">${escHtml(a.industry || '-')}</span></td>
       <td>
-        <div>${escHtml(a.mentioned_keywords_or_urls || '-')}</div>
+        <span class="pill seg">${escHtml(a.customer_type)}</span><br/>
+        <span class="muted">${escHtml(stageText)}</span>
+      </td>
+      <td>
+        <strong>${escHtml(it.nickname || it.inbox_group_id)}</strong><br/>
+        <span class="muted">${escHtml(a.industry || '-')}</span>
+        <input class="memo-in" type="text" placeholder="메모 입력..." value="${escHtml(it.memo || '')}" />
+      </td>
+      <td>
+        <div>${greenHtml}${redHtml}</div>
+        <div style="margin-top:4px;">${escHtml(a.mentioned_keywords_or_urls || '-')}</div>
         <div class="muted">예산: ${escHtml(a.estimated_budget || '미언급')} · 메시지 ${a.msg_count || 0}건</div>
       </td>
       <td>
@@ -84,14 +158,256 @@ function render() {
 
     tr.querySelector('.status-sel').addEventListener('change', async (e) => {
       it.outreach_status = e.target.value;
-      await chrome.storage.local.set({ [STORAGE_KEY]: { savedAt, count: allItems.length, items: allItems } });
-      render();
+      // Recalculate SLA band on status change
+      if (E()) {
+        const sla = E().computeSlaBand({
+          lastMsgAt: it.last_msg_at,
+          lastSender: it.last_sender,
+          stage: it.manual_stage || a.stage,
+          customerType: a.customer_type,
+          outreachStatus: it.outreach_status,
+        });
+        a.sla_band = sla.band;
+        a.sla_label = sla.label;
+        a.is_overdue_48h = sla.is_overdue_48h;
+      }
+      await saveAll();
+      renderQueue();
+      renderAnalytics();
+    });
+
+    let mTimer = null;
+    tr.querySelector('.memo-in').addEventListener('input', (e) => {
+      clearTimeout(mTimer);
+      mTimer = setTimeout(async () => {
+        it.memo = e.target.value;
+        await saveAll();
+      }, 400);
     });
 
     tbody.appendChild(tr);
   });
 }
 
+function renderAnalytics() {
+  if (!E()) return;
+  const { funnel, byIndustry, bySegment, topKeywords } = E().computeWinRates(allItems);
+
+  document.getElementById('kpiGrid').innerHTML = `
+    <div class="kpi">
+      <div class="kpi-lbl">🚨 48h 초과 · 미응답 경보</div>
+      <div class="kpi-val" style="color:${funnel.overdue48h > 0 ? '#dc2626' : '#16a34a'};">${funnel.overdue48h}명</div>
+      <div class="kpi-sub">지금 바로 리마인드 필요한 리드</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">💎 납품직후 업셀 기회</div>
+      <div class="kpi-val" style="color:#d97706;">${funnel.upsellGold}명</div>
+      <div class="kpi-sub">납품 후 7일 이내 최고 전환 구간</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">💬 회신율 (회신 / 발송)</div>
+      <div class="kpi-val">${funnel.replyRate}%</div>
+      <div class="kpi-sub">${funnel.replied}명 회신 / ${funnel.sent}명 발송</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">🏆 실제 수주율 (Win-Rate)</div>
+      <div class="kpi-val" style="color:#2563eb;">${funnel.winRate}%</div>
+      <div class="kpi-sub">총 전환(결제) ${funnel.won}건</div>
+    </div>
+  `;
+
+  const maxF = Math.max(funnel.total, 1);
+  const fRows = [
+    ['전체 영업대상', funnel.total, '#334155'],
+    ['영업 발송완료', funnel.sent, '#2563eb'],
+    ['고객 회신', funnel.replied, '#0284c7'],
+    ['최종 전환(결제)', funnel.won, '#16a34a'],
+  ];
+  document.getElementById('funnelBox').innerHTML = fRows.map(([lbl, cnt, color]) => {
+    const w = Math.max(4, Math.round((cnt / maxF) * 100));
+    const pct = Math.round((cnt / maxF) * 1000) / 10;
+    return `
+      <div class="funnel-row">
+        <div class="funnel-lbl">${lbl}</div>
+        <div class="funnel-bar-bg"><div class="funnel-bar" style="width:${w}%;background:${color};">${cnt}명 (${pct}%)</div></div>
+      </div>
+    `;
+  }).join('');
+
+  const renderGroupTable = (elId, rows, labelHdr) => {
+    const el = document.getElementById(elId);
+    if (!rows.length) {
+      el.innerHTML = '<tbody><tr><td class="muted">아직 수집된 데이터가 없습니다.</td></tr></tbody>';
+      return;
+    }
+    el.innerHTML = `
+      <thead><tr><th>${labelHdr}</th><th>전체</th><th>발송</th><th>회신</th><th>전환</th><th>수주율</th></tr></thead>
+      <tbody>
+        ${rows.map((r) => `
+          <tr>
+            <td><strong>${escHtml(r.name)}</strong></td>
+            <td>${r.total}</td>
+            <td>${r.sent}</td>
+            <td>${r.replied}</td>
+            <td><strong>${r.won}</strong></td>
+            <td><span class="pill ${r.winRate >= 20 ? 'g-S' : 'seg'}">${r.winRate}%</span></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    `;
+  };
+
+  renderGroupTable('industryTable', byIndustry, '업종');
+  renderGroupTable('segmentTable', bySegment, '세그먼트');
+
+  const kwTbl = document.getElementById('keywordTable');
+  kwTbl.innerHTML = topKeywords.length
+    ? `<thead><tr><th>키워드</th><th>언급 건수</th><th>전환</th><th>수주율</th></tr></thead>
+       <tbody>${topKeywords.map((k) => `<tr><td>${escHtml(k.keyword)}</td><td>${k.total}</td><td>${k.won}</td><td><strong>${k.winRate}%</strong></td></tr>`).join('')}</tbody>`
+    : '<tbody><tr><td class="muted">수집된 키워드가 아직 없습니다.</td></tr></tbody>';
+}
+
+// TAB 3: Quote Calculator & Policy Linter
+function runQuoteCalc() {
+  if (!E()) return;
+  const net = Number(document.getElementById('calcNet').value) || 500000;
+  const hours = Number(document.getElementById('calcHours').value) || 0;
+  const feeRate = document.getElementById('calcFeePct').value;
+  const res = E().calcKmongQuote(net, { hours, feeRate });
+  const fmt = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
+
+  document.getElementById('quoteResult').innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px;">
+      <div><strong>제시해야 할 견적가:</strong> <span style="color:#2563eb;font-size:15px;font-weight:800;">${fmt(res.grossPrice)}</span></div>
+      <div><strong>예상 크몽 수수료:</strong> ${fmt(res.feeAmount)} (약 ${res.effectiveFeePct}%)</div>
+      <div><strong>예상 실수령액:</strong> <span style="color:#16a34a;font-weight:800;">${fmt(res.actualNet)}</span></div>
+      <div><strong>시간당 순수익:</strong> ${res.hourlyNet ? fmt(res.hourlyNet) + '/시간' : '-'}</div>
+    </div>
+    <div style="margin-bottom:8px;">
+      <strong>3단 패키지 사다리:</strong>
+      라이트 <strong>${fmt(res.ladder.basic)}</strong> ·
+      스탠다드(추천) <strong>${fmt(res.ladder.standard)}</strong> ·
+      프리미엄 <strong>${fmt(res.ladder.premium)}</strong>
+    </div>
+    <pre class="script" style="max-width:none;">${escHtml(res.quoteText)}</pre>
+    <button id="btnCopyQuoteText" class="btn btn-green">3단 견적 멘트 복사</button>
+  `;
+  document.getElementById('btnCopyQuoteText').addEventListener('click', (e) => {
+    navigator.clipboard.writeText(res.quoteText).then(() => {
+      e.currentTarget.textContent = '복사 완료!';
+      setTimeout(() => { e.currentTarget.textContent = '3단 견적 멘트 복사'; }, 1000);
+    });
+  });
+}
+
+function runPolicyLint(copySanitized = false) {
+  if (!E()) return;
+  const input = document.getElementById('lintInput');
+  const res = E().lintMessage(input.value);
+  const out = document.getElementById('lintOutput');
+
+  if (!input.value.trim()) {
+    out.innerHTML = '<div class="muted">검사할 문구를 입력해 주세요.</div>';
+    return;
+  }
+
+  if (res.safe) {
+    out.innerHTML = '<div class="lint-ok">✅ 정책 위반 의심 표현이 없습니다. 안심하고 크몽 메시지로 발송하세요!</div>';
+    if (copySanitized) navigator.clipboard.writeText(input.value);
+    return;
+  }
+
+  out.innerHTML = `
+    <div style="font-weight:800;color:#b91c1c;margin-bottom:6px;">⚠️ 총 ${res.issues.length}건 감지 (고위험 ${res.highCount}건)</div>
+    ${res.issues.map((i) => `
+      <div class="lint-issue">
+        <strong>[${i.severity === 'high' ? '고위험' : '주의'}] "${escHtml(i.matched)}"</strong> (${escHtml(i.label)})<br/>
+        <span class="muted" style="color:#991b1b;">${escHtml(i.reason)}</span><br/>
+        → 추천 대체: <strong>${escHtml(i.suggestion)}</strong>
+      </div>
+    `).join('')}
+    <div style="margin-top:8px;">
+      <div style="font-weight:700;margin-bottom:4px;">✨ 안전 치환 결과:</div>
+      <pre class="script" style="max-width:none;">${escHtml(res.sanitized)}</pre>
+    </div>
+  `;
+
+  if (copySanitized) {
+    input.value = res.sanitized;
+    navigator.clipboard.writeText(res.sanitized);
+  }
+}
+
+// TAB 4: Gig 0-100 Audit
+function getGigFormValues() {
+  return {
+    title: document.getElementById('gigTitle').value,
+    tags: document.getElementById('gigTags').value,
+    description: document.getElementById('gigDesc').value,
+    basicPrice: document.getElementById('gigP1').value,
+    standardPrice: document.getElementById('gigP2').value,
+    premiumPrice: document.getElementById('gigP3').value,
+    basicDesc: document.getElementById('gigD1').value,
+    standardDesc: document.getElementById('gigD2').value,
+    premiumDesc: document.getElementById('gigD3').value,
+    faq: document.getElementById('gigFaq').value,
+    requirements: document.getElementById('gigReqs').value,
+    imageCount: document.getElementById('gigImgCnt').value,
+    hasVideo: document.getElementById('gigHasVideo').checked,
+  };
+}
+
+function setGigFormValues(v) {
+  if (!v) return;
+  document.getElementById('gigTitle').value = v.title || '';
+  document.getElementById('gigTags').value = v.tags || '';
+  document.getElementById('gigDesc').value = v.description || '';
+  document.getElementById('gigP1').value = v.basicPrice || '';
+  document.getElementById('gigP2').value = v.standardPrice || '';
+  document.getElementById('gigP3').value = v.premiumPrice || '';
+  document.getElementById('gigD1').value = v.basicDesc || '';
+  document.getElementById('gigD2').value = v.standardDesc || '';
+  document.getElementById('gigD3').value = v.premiumDesc || '';
+  document.getElementById('gigFaq').value = v.faq || '';
+  document.getElementById('gigReqs').value = v.requirements || '';
+  document.getElementById('gigImgCnt').value = v.imageCount != null ? v.imageCount : 3;
+  document.getElementById('gigHasVideo').checked = Boolean(v.hasVideo);
+}
+
+async function runGigAudit() {
+  if (!E()) return;
+  const v = getGigFormValues();
+  await chrome.storage.local.set({ [GIG_DRAFT_KEY]: v });
+  const r = E().auditGigListing(v);
+
+  document.getElementById('auditResult').innerHTML = `
+    <div class="score-hero">
+      <div class="score-num">${r.totalScore}<span style="font-size:16px;color:#cbd5e1;">/100</span></div>
+      <div>
+        <div style="font-size:16px;font-weight:800;">종합 등급: ${escHtml(r.grade)}등급</div>
+        <div style="font-size:12px;color:#cbd5e1;margin-top:3px;">${r.totalScore >= 85 ? '전환 구조가 매우 탄탄합니다!' : '아래 개선 항목을 반영하면 클릭→문의 전환율이 올라갑니다.'}</div>
+      </div>
+    </div>
+    <div style="margin-bottom:14px;">
+      ${r.breakdown.map((b) => {
+        const pct = Math.round((b.score / b.max) * 100);
+        const col = pct >= 80 ? '#16a34a' : pct >= 50 ? '#f59e0b' : '#dc2626';
+        return `
+          <div class="funnel-row">
+            <div class="funnel-lbl" style="width:130px;">${escHtml(b.name)}</div>
+            <div class="funnel-bar-bg"><div class="funnel-bar" style="width:${Math.max(8, pct)}%;background:${col};">${b.score} / ${b.max}</div></div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+    <h3 style="font-size:13.5px;margin:0 0 8px;">🔧 우선 수정 포인트 (${r.fixes.length}건)</h3>
+    ${r.fixes.length
+      ? r.fixes.map((f, i) => `<div class="fix-item"><strong>${i + 1}.</strong> ${escHtml(f)}</div>`).join('')
+      : '<div class="lint-ok">🎉 감점 항목이 없습니다! 완벽한 전환 구조입니다.</div>'}
+  `;
+}
+
+// Export helpers
 function downloadBlob(content, filename, mime) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -102,32 +418,69 @@ function downloadBlob(content, filename, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// View switching (also supports hash #analytics, #tools, #audit)
+function switchView(viewName) {
+  document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${viewName}`));
+  if (viewName === 'analytics') renderAnalytics();
+  if (viewName === 'tools') runQuoteCalc();
+}
+
+document.querySelectorAll('.nav-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchView(btn.dataset.view));
+});
+
 document.querySelectorAll('#filterTabs .tab').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('#filterTabs .tab').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     currentFilter = btn.dataset.filter;
-    render();
+    renderQueue();
   });
 });
 
 document.getElementById('searchBox').addEventListener('input', (e) => {
   searchQuery = e.target.value || '';
-  render();
+  renderQueue();
+});
+
+document.getElementById('btnCalcQuote').addEventListener('click', runQuoteCalc);
+document.getElementById('btnRunLint').addEventListener('click', () => runPolicyLint(false));
+document.getElementById('btnCopySafe').addEventListener('click', () => runPolicyLint(true));
+document.getElementById('lintInput').addEventListener('input', () => runPolicyLint(false));
+document.getElementById('btnRunAudit').addEventListener('click', runGigAudit);
+
+document.getElementById('btnFillSample').addEventListener('click', () => {
+  setGigFormValues({
+    title: '병원·치과 네이버 플레이스 상위노출 30일 책임 관리 + 리포트',
+    tags: '플레이스상위노출, 병원마케팅, 네이버SEO, 로컬광고, 치과마케팅',
+    description: '매출로 이어지는 실전 네이버 플레이스 최적화 서비스입니다.\n\n• 1단계: 현재 키워드 순위 및 경쟁 병원 5곳 무료 정밀 진단\n• 2단계: 대표 키워드·세부 키워드 재설계 및 사진/소식 최적화\n• 3단계: 매주 금요일 순위 변동 및 유입 전환 리포트 제공\n• 4단계: 이탈 방지 리뷰 응답 템플릿 및 연장 맞춤 제안\n\n결제 전 크몽 메시지로 플레이스 링크 1개만 보내주시면 현재 문제점 1가지를 무료로 진단해 드립니다!',
+    basicPrice: 150000,
+    standardPrice: 350000,
+    premiumPrice: 650000,
+    basicDesc: '현재 플레이스 정밀 진단 + 핵심 세팅 1회 완성',
+    standardDesc: '핵심 세팅 + 30일 상위노출 관리 + 주간 리포트',
+    premiumDesc: '전담 마케터 집중 관리 + 블로그/리뷰 연계 + 월간 전략 컨설팅',
+    faq: 'Q. 작업 기간은 얼마나 걸리나요? A. 결제 후 24시간 내 진단을 시작하며 3일 내 초기 세팅을 완료합니다.\nQ. 세금계산서 발행이 가능한가요? A. 크몽 안전결제를 통해 즉시 발행 가능합니다.\nQ. 수정은 몇 회까지 가능한가요? A. 스탠다드 기준 2회 무료 수정 포함입니다.\nQ. 지방 매장도 가능한가요? A. 전국 모든 지역 동일하게 데이터 기반 관리가 가능합니다.',
+    requirements: '네이버 플레이스 링크(URL), 목표 핵심 키워드 3개, 경쟁 업체 1곳 링크',
+    imageCount: 5,
+    hasVideo: true,
+  });
+  runGigAudit();
 });
 
 document.getElementById('btnCsv').addEventListener('click', () => {
   const rows = getActionable();
-  const headers = ['우선순위', '세그먼트', '단계', '닉네임', '업종', '언급키워드/URL', '추정예산', '추천전략', '맞춤멘트', '대화URL', '최근시각', '발송상태'];
+  const headers = ['우선순위', '점수(10)', 'SLA구간', '세그먼트', '단계', '닉네임', '업종', '메모', '언급키워드/URL', '추정예산', '추천전략', '맞춤멘트', '대화URL', '최근시각', '발송상태'];
   const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const lines = [
     headers.map(esc).join(','),
     ...rows.map((it) => {
       const a = it.analysis || {};
       return [
-        a.priority_grade, a.customer_type, a.stage, it.nickname, a.industry,
-        a.mentioned_keywords_or_urls, a.estimated_budget, a.action_strategy,
-        a.custom_script, it.inbox_url, it.last_msg_at, it.outreach_status || '미발송',
+        a.priority_grade, a.lead_score ?? '', a.sla_label || '', a.customer_type, it.manual_stage || a.stage,
+        it.nickname, a.industry, it.memo || '', a.mentioned_keywords_or_urls, a.estimated_budget,
+        a.action_strategy, a.custom_script, it.inbox_url, it.last_msg_at, it.outreach_status || '미발송',
       ].map(esc).join(',');
     }),
   ];
@@ -139,13 +492,14 @@ document.getElementById('btnTxt').addEventListener('click', () => {
   const rows = getActionable();
   const lines = [
     '==================================================',
-    `크몽 영업 우선 공략 리스트 (총 ${rows.length}명)`,
+    `크몽 영업 우선 공략 리스트 v2.0 (총 ${rows.length}명)`,
     '==================================================',
     '',
   ];
   rows.forEach((it, i) => {
     const a = it.analysis || {};
-    lines.push(`[${i + 1}] [${a.priority_grade}급 | ${a.customer_type} | ${a.stage}] ${it.nickname} (${a.industry || '-'})`);
+    lines.push(`[${i + 1}] [${a.priority_grade}급 | ${a.lead_score ?? '-'}점 | ${a.sla_label || '-'} | ${a.customer_type}] ${it.nickname} (${a.industry || '-'})`);
+    if (it.memo) lines.push(`- 메모: ${it.memo}`);
     if (a.mentioned_keywords_or_urls) lines.push(`- 키워드/URL: ${a.mentioned_keywords_or_urls}`);
     if (a.estimated_budget) lines.push(`- 추정예산: ${a.estimated_budget}`);
     lines.push(`- 전략: ${a.action_strategy}`);
@@ -157,10 +511,20 @@ document.getElementById('btnTxt').addEventListener('click', () => {
   downloadBlob('\uFEFF' + lines.join('\r\n'), `kmong_sales_list_${ts}.txt`, 'text/plain;charset=utf-8;');
 });
 
-chrome.storage.local.get(STORAGE_KEY).then((st) => {
+chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY]).then((st) => {
   if (st && st[STORAGE_KEY]) {
     allItems = st[STORAGE_KEY].items || [];
     savedAt = st[STORAGE_KEY].savedAt || '';
   }
-  render();
+  if (st && st[GIG_DRAFT_KEY]) {
+    setGigFormValues(st[GIG_DRAFT_KEY]);
+  }
+  renderQueue();
+  renderAnalytics();
+  runQuoteCalc();
+
+  const hash = (location.hash || '').replace('#', '');
+  if (['queue', 'analytics', 'tools', 'audit'].includes(hash)) {
+    switchView(hash);
+  }
 });

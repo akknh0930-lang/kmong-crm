@@ -13,12 +13,19 @@ function renderSummary(items, savedAt) {
   const exCnt = actionable.filter((it) => it.analysis.customer_type === '기존거래처').length;
   const agCnt = actionable.filter((it) => it.analysis.customer_type === '대행사').length;
 
+  if (window.KmongSimpleEngine) {
+    const { funnel } = window.KmongSimpleEngine.computeWinRates(savedItems);
+    $('kOverdue').textContent = `${funnel.overdue48h}명`;
+    $('kOverdue').style.color = funnel.overdue48h > 0 ? '#dc2626' : '#16a34a';
+    $('kUpsell').textContent = `${funnel.upsellGold}명`;
+    $('kWin').textContent = `${funnel.winRate}%`;
+  }
+
   $('summaryText').textContent = savedItems.length
     ? `총 ${actionable.length}명 (S급 ${sCnt} · A급 ${aCnt} · 기존 ${exCnt} · 대행사 ${agCnt})` + (savedAt ? `\n최근 갱신: ${savedAt}` : '')
     : '아직 수집된 고객이 없습니다.';
 
   const empty = actionable.length === 0;
-  $('btnDashboard').disabled = empty;
   $('btnCsv').disabled = empty;
   $('btnTxt').disabled = empty;
 }
@@ -42,7 +49,7 @@ async function ensureReady(tabId) {
   } catch {
     try {
       await chrome.scripting.executeScript({ target: { tabId }, files: ['api_hook.js'], world: 'MAIN' });
-      await chrome.scripting.executeScript({ target: { tabId }, files: ['engine.js', 'content.js'] });
+      await chrome.scripting.executeScript({ target: { tabId }, files: ['engine.js', 'content.js', 'sidebar_ui.js'] });
       return true;
     } catch {
       return false;
@@ -80,6 +87,7 @@ async function init() {
   $('statusLine').className = 'ok';
   $('btnHot').disabled = false;
   $('btnFull').disabled = false;
+  $('btnSidebar').disabled = false;
 
   try {
     const resp = await chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STATUS' });
@@ -102,6 +110,11 @@ async function start(mode) {
   await chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_START', mode });
 }
 
+function openDash(hash = '') {
+  chrome.tabs.create({ url: chrome.runtime.getURL(`dashboard.html${hash}`) });
+  window.close();
+}
+
 function downloadBlob(content, filename, mime) {
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -120,26 +133,32 @@ $('btnOpenInbox').addEventListener('click', () => {
 });
 $('btnHot').addEventListener('click', () => start('hot'));
 $('btnFull').addEventListener('click', () => start('full'));
+$('btnSidebar').addEventListener('click', async () => {
+  if (!activeTabId) return;
+  await ensureReady(activeTabId);
+  try { await chrome.tabs.sendMessage(activeTabId, { type: 'TOGGLE_SIDEBAR' }); } catch (_) {}
+  window.close();
+});
 $('btnStop').addEventListener('click', () => {
   if (activeTabId) chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STOP' });
 });
-$('btnDashboard').addEventListener('click', () => {
-  chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') });
-  window.close();
-});
+$('btnDashboard').addEventListener('click', () => openDash('#queue'));
+$('btnAnalytics').addEventListener('click', () => openDash('#analytics'));
+$('btnTools').addEventListener('click', () => openDash('#tools'));
+$('btnAudit').addEventListener('click', () => openDash('#audit'));
 
 $('btnCsv').addEventListener('click', () => {
   const rows = savedItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP');
-  const headers = ['우선순위', '세그먼트', '단계', '닉네임', '업종', '언급키워드/URL', '추정예산', '추천전략', '맞춤멘트', '대화URL', '최근시각', '발송상태'];
+  const headers = ['우선순위', '점수(10)', 'SLA구간', '세그먼트', '단계', '닉네임', '업종', '메모', '언급키워드/URL', '추정예산', '추천전략', '맞춤멘트', '대화URL', '최근시각', '발송상태'];
   const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
   const lines = [
     headers.map(esc).join(','),
     ...rows.map((it) => {
       const a = it.analysis || {};
       return [
-        a.priority_grade, a.customer_type, a.stage, it.nickname, a.industry,
-        a.mentioned_keywords_or_urls, a.estimated_budget, a.action_strategy,
-        a.custom_script, it.inbox_url, it.last_msg_at, it.outreach_status || '미발송',
+        a.priority_grade, a.lead_score ?? '', a.sla_label || '', a.customer_type, it.manual_stage || a.stage,
+        it.nickname, a.industry, it.memo || '', a.mentioned_keywords_or_urls, a.estimated_budget,
+        a.action_strategy, a.custom_script, it.inbox_url, it.last_msg_at, it.outreach_status || '미발송',
       ].map(esc).join(',');
     }),
   ];
@@ -151,13 +170,14 @@ $('btnTxt').addEventListener('click', () => {
   const rows = savedItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP');
   const lines = [
     '==================================================',
-    `크몽 영업 우선 공략 리스트 (총 ${rows.length}명)`,
+    `크몽 영업 우선 공략 리스트 v2.0 (총 ${rows.length}명)`,
     '==================================================',
     '',
   ];
   rows.forEach((it, i) => {
     const a = it.analysis || {};
-    lines.push(`[${i + 1}] [${a.priority_grade}급 | ${a.customer_type} | ${a.stage}] ${it.nickname} (${a.industry || '-'})`);
+    lines.push(`[${i + 1}] [${a.priority_grade}급 | ${a.lead_score ?? '-'}점 | ${a.sla_label || '-'} | ${a.customer_type}] ${it.nickname} (${a.industry || '-'})`);
+    if (it.memo) lines.push(`- 메모: ${it.memo}`);
     if (a.mentioned_keywords_or_urls) lines.push(`- 키워드/URL: ${a.mentioned_keywords_or_urls}`);
     if (a.estimated_budget) lines.push(`- 추정예산: ${a.estimated_budget}`);
     lines.push(`- 전략: ${a.action_strategy}`);
@@ -174,6 +194,7 @@ $('btnClear').addEventListener('click', async () => {
   if (activeTabId) {
     try { await chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_CLEAR' }); } catch (_) {}
   }
+  try { chrome.runtime.sendMessage({ type: 'REFRESH_BADGE' }); } catch (_) {}
   renderSummary([], '');
   $('bar').style.width = '0%';
   $('msg').textContent = '초기화되었습니다.';

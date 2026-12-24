@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "크몽 간편 영업 CRM",
-  "version": "1.1.0",
-  "description": "403 자동정지 · 안전 속도 분할 수집으로 크몽 메시지함을 분석하고 맞춤 영업 멘트를 바로 복사·발송합니다.",
+  "version": "2.0.0",
+  "description": "403 자동정지 · 인페이지 CRM 사이드바 · 48h 미응답 경보 · 3단 견적 계산기 · 정책 린터 · 수주율 분석 · 상세페이지 진단 올인원 CRM",
   "permissions": [
     "tabs",
     "activeTab",
@@ -15,8 +15,11 @@
     "https://kmong.com/*",
     "https://*.kmong.com/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
-    "default_title": "크몽 간편 영업 CRM",
+    "default_title": "크몽 간편 영업 CRM v2.0",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icon16.png",
@@ -38,7 +41,7 @@
     },
     {
       "matches": ["https://kmong.com/*", "https://*.kmong.com/*"],
-      "js": ["engine.js", "content.js"],
+      "js": ["engine.js", "content.js", "sidebar_ui.js"],
       "run_at": "document_idle"
     }
   ]
