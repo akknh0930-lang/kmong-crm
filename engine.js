@@ -795,6 +795,114 @@
     };
   }
 
+  /**
+   * Feature 7 (v2.1.0): Telegram One-Way Report Builder & Sender (sendMessage ONLY — never getUpdates)
+   * Safe to run alongside any active polling bot (e.g., main PC bot) with zero conflict.
+   */
+  function splitTelegramChunks(text, maxLen = 3900) {
+    const src = String(text || '');
+    if (src.length <= maxLen) return [src];
+    const chunks = [];
+    let cur = '';
+    for (const line of src.split('\n')) {
+      if ((cur + '\n' + line).length > maxLen && cur) {
+        chunks.push(cur.trim());
+        cur = line;
+      } else {
+        cur = cur ? `${cur}\n${line}` : line;
+      }
+    }
+    if (cur.trim()) chunks.push(cur.trim());
+    return chunks;
+  }
+
+  function buildTelegramDigest(items = [], options = {}) {
+    const scope = options.scope || 'all'; // 'all' | 'urgent' | 'upsell'
+    const limit = Math.max(3, Math.min(30, Number(options.limit) || 10));
+    const stats = computeWinRates(items);
+    const f = stats.funnel;
+    const actionable = items.filter((it) => it && it.analysis && it.analysis.priority_grade !== 'SKIP' && it.outreach_status !== '제외');
+
+    const urgentList = actionable.filter((it) =>
+      (!it.outreach_status || it.outreach_status === '미발송') &&
+      (it.analysis.is_overdue_48h || it.analysis.sla_band === 'REPLY_URGENT')
+    );
+    const upsellList = actionable.filter((it) =>
+      it.analysis.sla_band === 'UPSELL_GOLD' && it.outreach_status !== '전환'
+    );
+    const hotList = actionable.filter((it) =>
+      it.analysis.sla_band === 'HOT' && (!it.outreach_status || it.outreach_status === '미발송')
+    );
+
+    const nowStr = new Date().toLocaleString('ko-KR');
+    const lines = [
+      `📊 [크몽 영업 CRM 리포트] (${nowStr})`,
+      `• 전체 영업대상: ${f.total}명 | 전환: ${f.won}건 (수주율 ${f.winRate}%)`,
+      `• 🚨 48h초과/응답시급: ${urgentList.length}명 | 💎 납품직후 업셀: ${upsellList.length}명 | 🔥 HOT(1~3일): ${hotList.length}명`,
+      '',
+    ];
+
+    const fmtRow = (it, i) => {
+      const a = it.analysis || {};
+      const sc = a.lead_score != null ? `${a.lead_score}점` : '-';
+      const extra = [a.industry, a.estimated_budget].filter(Boolean).join(' · ');
+      const memo = it.memo ? ` | 메모: ${clean(it.memo).slice(0, 30)}` : '';
+      const url = it.inbox_url ? `\n   👉 ${it.inbox_url}` : '';
+      return `${i + 1}. [${a.priority_grade}급·${sc}·${a.sla_label || '일반'}] ${it.nickname || it.inbox_group_id}${extra ? ` (${extra})` : ''}${memo}${url}`;
+    };
+
+    if (scope === 'all' || scope === 'urgent') {
+      lines.push(`🚨 즉시 응대 / 48h 초과 TOP (${Math.min(urgentList.length, limit)}/${urgentList.length}명)`);
+      if (urgentList.length) urgentList.slice(0, limit).forEach((it, i) => lines.push(fmtRow(it, i)));
+      else lines.push('   (해당 없음 — 잘 관리되고 있습니다!)');
+      lines.push('');
+    }
+
+    if (scope === 'all' || scope === 'upsell') {
+      lines.push(`💎 납품직후 업셀 골든타임 (${Math.min(upsellList.length, limit)}/${upsellList.length}명)`);
+      if (upsellList.length) upsellList.slice(0, limit).forEach((it, i) => lines.push(fmtRow(it, i)));
+      else lines.push('   (해당 없음)');
+      lines.push('');
+    }
+
+    if (scope === 'all') {
+      lines.push(`🔥 견적 후 1~3일 HOT 리마인드 (${Math.min(hotList.length, limit)}/${hotList.length}명)`);
+      if (hotList.length) hotList.slice(0, limit).forEach((it, i) => lines.push(fmtRow(it, i)));
+      else lines.push('   (해당 없음)');
+    }
+
+    return lines.join('\n').trim();
+  }
+
+  async function sendTelegramMessage({ botToken, chatId, text }) {
+    const token = clean(botToken);
+    const cid = clean(chatId);
+    if (!token || !cid) {
+      return { ok: false, error: 'Bot Token과 Chat ID를 모두 입력해 주세요.' };
+    }
+    const chunks = splitTelegramChunks(text, 3900);
+    const endpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
+
+    for (let i = 0; i < chunks.length; i++) {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: cid,
+          text: chunks[i],
+          disable_web_page_preview: true,
+        }),
+      });
+      let data = null;
+      try { data = await resp.json(); } catch (_) {}
+      if (!resp.ok || !data || !data.ok) {
+        const desc = (data && data.description) || `HTTP ${resp.status}`;
+        return { ok: false, error: `텔레그램 전송 실패: ${desc}` };
+      }
+    }
+    return { ok: true, sentChunks: chunks.length };
+  }
+
   global.KmongSimpleEngine = {
     TIME_ONLY_RE,
     STATUS_BADGE_RE,
@@ -809,6 +917,9 @@
     lintMessage,
     computeWinRates,
     auditGigListing,
+    splitTelegramChunks,
+    buildTelegramDigest,
+    sendTelegramMessage,
     analyzeLead,
     clean,
   };

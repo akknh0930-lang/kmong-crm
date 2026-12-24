@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "크몽 간편 영업 CRM",
-  "version": "2.0.0",
-  "description": "403 자동정지 · 인페이지 CRM 사이드바 · 48h 미응답 경보 · 3단 견적 계산기 · 정책 린터 · 수주율 분석 · 상세페이지 진단 올인원 CRM",
+  "version": "2.1.0",
+  "description": "403 자동정지 · 인페이지 CRM 사이드바 · 48h 미응답 경보 · 3단 견적기 · 정책 린터 · 수주율 분석 · 상세페이지 진단 · 텔레그램 단방향 리포트",
   "permissions": [
     "tabs",
     "activeTab",
@@ -13,7 +13,8 @@
   ],
   "host_permissions": [
     "https://kmong.com/*",
-    "https://*.kmong.com/*"
+    "https://*.kmong.com/*",
+    "https://api.telegram.org/*"
   ],
   "background": {
     "service_worker": "background.js"

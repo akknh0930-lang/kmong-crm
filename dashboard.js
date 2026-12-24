@@ -1,5 +1,6 @@
 const STORAGE_KEY = 'kmong_simple_crm_db';
 const GIG_DRAFT_KEY = 'kmong_gig_audit_draft';
+const TG_SETTINGS_KEY = 'kmong_tg_settings';
 const STATUSES = ['미발송', '발송완료', '회신', '전환', '제외'];
 const E = () => window.KmongSimpleEngine;
 
@@ -418,13 +419,103 @@ function downloadBlob(content, filename, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-// View switching (also supports hash #analytics, #tools, #audit)
+// View switching (also supports hash #analytics, #tools, #audit, #telegram)
 function switchView(viewName) {
   document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${viewName}`));
   if (viewName === 'analytics') renderAnalytics();
   if (viewName === 'tools') runQuoteCalc();
+  if (viewName === 'telegram') refreshTelegramPreview();
 }
+
+// TAB 5: Telegram One-Way Report (sendMessage only — never getUpdates)
+function refreshTelegramPreview() {
+  if (!E()) return;
+  const scope = document.getElementById('tgScope').value || 'all';
+  const digest = E().buildTelegramDigest(allItems.map(hydrateAnalysis), { scope, limit: 10 });
+  document.getElementById('tgPreview').value = digest;
+}
+
+async function sendViaBackground(text) {
+  const botToken = document.getElementById('tgToken').value.trim();
+  const chatId = document.getElementById('tgChatId').value.trim();
+  if (!botToken || !chatId) {
+    return { ok: false, error: 'Bot Token과 Chat ID를 먼저 입력해 주세요.' };
+  }
+  return chrome.runtime.sendMessage({
+    type: 'SEND_TELEGRAM_ONEWAY',
+    botToken,
+    chatId,
+    text,
+  });
+}
+
+document.getElementById('btnToggleToken').addEventListener('click', (e) => {
+  const inp = document.getElementById('tgToken');
+  const isPwd = inp.type === 'password';
+  inp.type = isPwd ? 'text' : 'password';
+  e.currentTarget.textContent = isPwd ? '숨기기' : '보기';
+});
+
+document.getElementById('btnTgSave').addEventListener('click', async () => {
+  const botToken = document.getElementById('tgToken').value.trim();
+  const chatId = document.getElementById('tgChatId').value.trim();
+  const statusEl = document.getElementById('tgStatus');
+  if (!botToken || !chatId) {
+    statusEl.textContent = '⚠️ Bot Token과 Chat ID를 모두 입력해 주세요.';
+    statusEl.style.color = '#b91c1c';
+    return;
+  }
+  await chrome.storage.local.set({ [TG_SETTINGS_KEY]: { botToken, chatId } });
+  statusEl.textContent = '✅ 이 PC 크롬 로컬 저장소에만 안전하게 저장되었습니다. (이제 팝업에서도 1클릭 발송 가능)';
+  statusEl.style.color = '#166534';
+});
+
+document.getElementById('btnTgTest').addEventListener('click', async () => {
+  const statusEl = document.getElementById('tgStatus');
+  statusEl.textContent = '테스트 메시지 전송 중...';
+  statusEl.style.color = '#475569';
+  const res = await sendViaBackground('✅ [크몽 간편 영업 CRM v2.1] 단방향 텔레그램 알림 연동 테스트 성공!\n(sendMessage 전용 · 메인 PC 봇과 충돌 없음)');
+  if (res && res.ok) {
+    statusEl.textContent = '✅ 연결 테스트 성공! 텔레그램에서 메시지를 확인해 주세요.';
+    statusEl.style.color = '#166534';
+  } else {
+    statusEl.textContent = `⚠️ ${(res && res.error) || '전송 실패'} (봇에게 먼저 /start를 1회 보내두셔야 합니다.)`;
+    statusEl.style.color = '#b91c1c';
+  }
+});
+
+document.getElementById('btnTgReset').addEventListener('click', async () => {
+  await chrome.storage.local.remove(TG_SETTINGS_KEY);
+  document.getElementById('tgToken').value = '';
+  document.getElementById('tgChatId').value = '';
+  const statusEl = document.getElementById('tgStatus');
+  statusEl.textContent = '저장된 텔레그램 키를 삭제했습니다.';
+  statusEl.style.color = '#64748b';
+});
+
+document.getElementById('tgScope').addEventListener('change', refreshTelegramPreview);
+document.getElementById('btnTgRefresh').addEventListener('click', refreshTelegramPreview);
+
+document.getElementById('btnTgSendNow').addEventListener('click', async () => {
+  const out = document.getElementById('tgSendStatus');
+  const text = document.getElementById('tgPreview').value.trim();
+  if (!text) {
+    out.textContent = '⚠️ 전송할 내용이 비어 있습니다.';
+    out.style.color = '#b91c1c';
+    return;
+  }
+  out.textContent = '📨 텔레그램 전송 중...';
+  out.style.color = '#475569';
+  const res = await sendViaBackground(text);
+  if (res && res.ok) {
+    out.textContent = `✅ 텔레그램 전송 완료! (${res.sentChunks || 1}건 발송됨)`;
+    out.style.color = '#166534';
+  } else {
+    out.textContent = `⚠️ ${(res && res.error) || '전송 실패'}`;
+    out.style.color = '#b91c1c';
+  }
+});
 
 document.querySelectorAll('.nav-tab').forEach((btn) => {
   btn.addEventListener('click', () => switchView(btn.dataset.view));
@@ -492,7 +583,7 @@ document.getElementById('btnTxt').addEventListener('click', () => {
   const rows = getActionable();
   const lines = [
     '==================================================',
-    `크몽 영업 우선 공략 리스트 v2.0 (총 ${rows.length}명)`,
+    `크몽 영업 우선 공략 리스트 v2.1 (총 ${rows.length}명)`,
     '==================================================',
     '',
   ];
@@ -511,7 +602,7 @@ document.getElementById('btnTxt').addEventListener('click', () => {
   downloadBlob('\uFEFF' + lines.join('\r\n'), `kmong_sales_list_${ts}.txt`, 'text/plain;charset=utf-8;');
 });
 
-chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY]).then((st) => {
+chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY, TG_SETTINGS_KEY]).then((st) => {
   if (st && st[STORAGE_KEY]) {
     allItems = st[STORAGE_KEY].items || [];
     savedAt = st[STORAGE_KEY].savedAt || '';
@@ -519,12 +610,20 @@ chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY]).then((st) => {
   if (st && st[GIG_DRAFT_KEY]) {
     setGigFormValues(st[GIG_DRAFT_KEY]);
   }
+  if (st && st[TG_SETTINGS_KEY]) {
+    document.getElementById('tgToken').value = st[TG_SETTINGS_KEY].botToken || '';
+    document.getElementById('tgChatId').value = st[TG_SETTINGS_KEY].chatId || '';
+    if (st[TG_SETTINGS_KEY].botToken && st[TG_SETTINGS_KEY].chatId) {
+      document.getElementById('tgStatus').textContent = '🔒 저장된 로컬 텔레그램 설정이 로드되었습니다.';
+    }
+  }
   renderQueue();
   renderAnalytics();
   runQuoteCalc();
+  refreshTelegramPreview();
 
   const hash = (location.hash || '').replace('#', '');
-  if (['queue', 'analytics', 'tools', 'audit'].includes(hash)) {
+  if (['queue', 'analytics', 'tools', 'audit', 'telegram'].includes(hash)) {
     switchView(hash);
   }
 });

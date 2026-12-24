@@ -82,7 +82,7 @@
 <body>
   <div class="top">
     <div class="top-row">
-      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.0.0</span></h1>
+      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.1.0</span></h1>
       <div>
         <button id="btnCsv" class="btn btn-blue">CSV 저장</button>
         <button id="btnTxt" class="btn btn-gray">텍스트(.txt) 저장</button>
@@ -94,6 +94,7 @@
       <button class="nav-tab" data-view="analytics">📊 전환율 · 수주율 분석</button>
       <button class="nav-tab" data-view="tools">💰 3단 견적기 · 정책 린터</button>
       <button class="nav-tab" data-view="audit">🎯 상세페이지 0~100점 진단</button>
+      <button class="nav-tab" data-view="telegram">📨 텔레그램 리포트</button>
     </div>
   </div>
 
@@ -267,6 +268,57 @@
         <div class="card">
           <h2>📋 진단 결과 & 우선 개선 체크리스트</h2>
           <div id="auditResult" class="muted">왼쪽 항목을 입력하고 [0~100점 진단 실행]을 눌러주세요.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: TELEGRAM ONE-WAY REPORT -->
+    <section id="view-telegram" class="view">
+      <div class="two-col">
+        <div class="card">
+          <h2>⚙️ 텔레그램 단방향 알림 설정 (로컬 전용)</h2>
+          <div class="lint-ok" style="margin-bottom:12px;font-size:12px;">
+            🛡️ <strong>단방향 전송(sendMessage) 전용</strong> — <code>getUpdates</code> 폴링을 전혀 사용하지 않아 메인 PC 텔레그램 봇과 절대 충돌하지 않습니다.<br/>
+            🔒 입력한 토큰과 Chat ID는 <strong>현재 PC 크롬 내부(chrome.storage.local)</strong>에만 저장되며 GitHub나 외부 서버로 전송되지 않습니다.
+          </div>
+          <div class="field">
+            <label>텔레그램 Bot Token</label>
+            <div style="display:flex;gap:6px;">
+              <input id="tgToken" type="password" placeholder="예: 123456789:AAH..." autocomplete="off" />
+              <button id="btnToggleToken" class="btn btn-gray" style="white-space:nowrap;">보기</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>받을 Chat ID (숫자)</label>
+            <input id="tgChatId" type="text" placeholder="예: 123456789 (텔레그램에서 @userinfobot에게 /start 보내면 확인)" autocomplete="off" />
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+            <button id="btnTgSave" class="btn btn-blue">설정 로컬 저장</button>
+            <button id="btnTgTest" class="btn btn-dark">연결 테스트 메시지 전송</button>
+            <button id="btnTgReset" class="btn btn-gray">저장된 키 삭제</button>
+          </div>
+          <div id="tgStatus" class="muted" style="margin-top:10px;line-height:1.5;"></div>
+        </div>
+
+        <div class="card">
+          <h2>📤 크몽 핫리드 · 경보 리포트 발송</h2>
+          <div class="field">
+            <label>리포트 범위 선택</label>
+            <select id="tgScope" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px;">
+              <option value="all">📊 통합 브리핑 (48h경보 + 납품직후 업셀 + HOT 1~3일)</option>
+              <option value="urgent">🚨 48h 초과 · 답변 시급 고객만</option>
+              <option value="upsell">💎 납품직후 업셀 골든타임 고객만</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>전송될 메시지 미리보기 (직접 수정 가능)</label>
+            <textarea id="tgPreview" rows="12" style="font-size:12px;line-height:1.45;"></textarea>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button id="btnTgRefresh" class="btn btn-gray">미리보기 새로고침</button>
+            <button id="btnTgSendNow" class="btn btn-green" style="flex:1;">📨 지금 텔레그램으로 전송</button>
+          </div>
+          <div id="tgSendStatus" class="muted" style="margin-top:8px;"></div>
         </div>
       </div>
     </section>

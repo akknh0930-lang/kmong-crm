@@ -143,6 +143,35 @@ $('btnStop').addEventListener('click', () => {
   if (activeTabId) chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STOP' });
 });
 $('btnDashboard').addEventListener('click', () => openDash('#queue'));
+$('btnTgSend').addEventListener('click', async () => {
+  const st = await chrome.storage.local.get('kmong_tg_settings');
+  const cfg = st && st.kmong_tg_settings;
+  if (!cfg || !cfg.botToken || !cfg.chatId) {
+    openDash('#telegram');
+    return;
+  }
+  const btn = $('btnTgSend');
+  btn.disabled = true;
+  $('msg').textContent = '📨 텔레그램 리포트 전송 중...';
+  $('msg').className = 'msg';
+  try {
+    const text = window.KmongSimpleEngine
+      ? window.KmongSimpleEngine.buildTelegramDigest(savedItems, { scope: 'all', limit: 8 })
+      : `크몽 CRM 저장 고객 ${savedItems.length}명`;
+    const res = await chrome.runtime.sendMessage({ type: 'SEND_TELEGRAM_ONEWAY', text });
+    if (res && res.ok) {
+      $('msg').textContent = `✅ 텔레그램 전송 완료! (${res.sentChunks || 1}건)`;
+    } else {
+      $('msg').textContent = `⚠️ ${(res && res.error) || '전송 실패 — 대시보드 텔레그램 탭에서 설정을 확인하세요.'}`;
+      $('msg').className = 'msg warn';
+    }
+  } catch (err) {
+    $('msg').textContent = `⚠️ 전송 오류: ${err && err.message ? err.message : String(err)}`;
+    $('msg').className = 'msg warn';
+  } finally {
+    btn.disabled = false;
+  }
+});
 $('btnAnalytics').addEventListener('click', () => openDash('#analytics'));
 $('btnTools').addEventListener('click', () => openDash('#tools'));
 $('btnAudit').addEventListener('click', () => openDash('#audit'));
