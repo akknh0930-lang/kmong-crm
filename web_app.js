@@ -78,14 +78,17 @@
       cb(event.data);
       return;
     }
-    if (event.data.__kmongExtBridgeReady && !extBridgeReady) {
+    if (event.data.__kmongExtBridgeReady) {
+      const wasReady = extBridgeReady;
       extBridgeReady = true;
-      if (syncMode !== 'cloud') {
+      if (syncMode !== 'cloud' && (!wasReady || allItems.length === 0)) {
         loadFromExtBridge(false);
       }
       return;
     }
-    if (event.data.__kmongExtDbUpdated && syncMode === 'ext' && event.data.db) {
+    if (event.data.__kmongExtDbUpdated && syncMode !== 'cloud' && event.data.db) {
+      extBridgeReady = true;
+      syncMode = 'ext';
       allItems = Array.isArray(event.data.db.items) ? event.data.db.items : [];
       savedAt = event.data.db.savedAt || '';
       renderAll();
@@ -260,17 +263,24 @@
     const tbody = $('tbody');
     tbody.innerHTML = '';
     if (!filtered.length) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="8" style="padding:28px;text-align:center;line-height:1.8;">
-            <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:6px;">아직 불러온 고객이 없어요!</div>
-            <div class="muted">
-              • 처음 사용하신다면 오른쪽 위 노란 <strong>[🎯 10초 연습 데이터]</strong> 버튼을 눌러 먼저 연습해 보세요!<br/>
-              • 실제 크몽 고객을 보시려면 크롬 확장 프로그램에서 <strong>[🔄 끝까지 자동 모으기]</strong>를 실행하거나, <strong>[📥 백업(JSON) 불러오기]</strong>를 눌러주세요.
-            </div>
-          </td>
-        </tr>
-      `;
+      const diagHtml = (syncMode === 'ext' || extBridgeReady)
+        ? `
+          <div style="font-size:14.5px;font-weight:800;color:#1e3a8a;margin-bottom:6px;">✅ 크롬 확장 프로그램(v3.1) 연결 완료 · 고객 쌓이길 기다리는 중이에요!</div>
+          <div class="muted">
+            1) <a href="https://kmong.com/inboxes?inbox_group_id=&partner_id=" target="_blank" style="color:#2563eb;font-weight:700;">크몽 메시지함 열기 ↗</a> — 열기만 해도 화면의 고객이 자동으로 여기에 실시간 쌓입니다!<br/>
+            2) 전체 고객을 쭉 모으려면 크롬 오른쪽 위 확장 아이콘 → 파란 <strong>[🔄 끝까지 자동 모으기]</strong> 버튼을 눌러주세요.<br/>
+            3) 먼저 연습해 보시려면 오른쪽 위 노란 <strong>[🎯 10초 연습 데이터]</strong>를 눌러보세요!
+          </div>
+        `
+        : `
+          <div style="font-size:14.5px;font-weight:800;color:#b91c1c;margin-bottom:6px;">⚠️ 아직 이 크롬 브라우저의 확장 프로그램(v3.1)과 연결되지 않았어요!</div>
+          <div class="muted">
+            <strong>데이터가 자동으로 쌓이게 하려면 딱 1번만 업데이트해 주세요 (5초):</strong><br/>
+            1) 설치 폴더의 <strong>자동업데이트.bat</strong> 더블클릭 → 2) <code>chrome://extensions</code>에서 <strong>새로고침(↻)</strong> → 3) 이 화면 <strong>F5 새로고침</strong><br/>
+            <span style="color:#475569;">(다른 PC/휴대폰에서 보려면 6번 탭에서 Cloudflare 연결 · 지금 바로 체험하려면 위 <strong>[🎯 10초 연습 데이터]</strong> 클릭)</span>
+          </div>
+        `;
+      tbody.innerHTML = `<tr><td colspan="8" style="padding:26px;text-align:center;line-height:1.85;">${diagHtml}</td></tr>`;
       return;
     }
 
@@ -753,7 +763,12 @@
       // Live Online Admin (GitHub Pages) — try Chrome Extension bridge first, fallback to browser localStorage
       runQuoteCalc();
       const gotExt = await loadFromExtBridge(false);
-      if (!gotExt) loadLocalDb();
+      if (!gotExt) {
+        loadLocalDb();
+        setTimeout(() => {
+          if (syncMode !== 'cloud' && !extBridgeReady) loadFromExtBridge(false);
+        }, 1500);
+      }
     }
   })();
 })();

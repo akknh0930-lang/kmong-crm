@@ -4,9 +4,10 @@
 
   const STORAGE_KEY = 'kmong_simple_crm_db';
   const CLOUD_SYNC_KEY = 'kmong_cloud_sync';
+  const VERSION = '3.1.0';
 
   const sendReady = () => {
-    window.postMessage({ __kmongExtBridgeReady: true, version: '3.0.0' }, '*');
+    window.postMessage({ __kmongExtBridgeReady: true, version: VERSION }, '*');
   };
 
   window.addEventListener('message', async (event) => {
@@ -14,14 +15,14 @@
     const { reqId, action, payload } = event.data;
     try {
       if (action === 'PING') {
-        window.postMessage({ __kmongWebRes: true, reqId, ok: true, version: '3.0.0' }, '*');
+        window.postMessage({ __kmongWebRes: true, reqId, ok: true, version: VERSION }, '*');
         return;
       }
       if (action === 'GET_DB') {
         const st = await chrome.storage.local.get([STORAGE_KEY, CLOUD_SYNC_KEY]);
         const db = (st && st[STORAGE_KEY]) || { savedAt: '', count: 0, items: [] };
         const cloud = (st && st[CLOUD_SYNC_KEY]) || {};
-        window.postMessage({ __kmongWebRes: true, reqId, ok: true, db, cloud }, '*');
+        window.postMessage({ __kmongWebRes: true, reqId, ok: true, version: VERSION, db, cloud }, '*');
         return;
       }
       if (action === 'SET_DB' && payload && Array.isArray(payload.items)) {
@@ -44,11 +45,14 @@
     if (area === 'local' && changes[STORAGE_KEY]) {
       window.postMessage({
         __kmongExtDbUpdated: true,
+        version: VERSION,
         db: changes[STORAGE_KEY].newValue || { savedAt: '', count: 0, items: [] },
       }, '*');
     }
   });
 
   sendReady();
-  setTimeout(sendReady, 600);
+  setTimeout(sendReady, 300);
+  setTimeout(sendReady, 1000);
+  setTimeout(sendReady, 2500);
 })();

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "크몽 간편 영업 CRM (초보자용)",
-  "version": "3.0.0",
-  "description": "마케팅 초보자도 보고 3초 만에 따라 하는 크몽 영업 도우미 · 자동 안전 수집 · 채팅창 바로입력 · 금지어 경고 · 온라인 어드민 자동 연동",
+  "version": "3.1.0",
+  "description": "마케팅 초보자도 보고 3초 만에 따라 하는 크몽 영업 도우미 · 열기만 해도 자동 수집 · 채팅창 바로입력 · 금지어 경고 · 온라인 어드민 실시간 연동",
   "permissions": [
     "tabs",
     "activeTab",
@@ -21,7 +21,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "크몽 간편 영업 CRM v3.0",
+    "default_title": "크몽 간편 영업 CRM v3.1",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icon16.png",
@@ -52,7 +52,7 @@
         "https://*.pages.dev/*"
       ],
       "js": ["web_bridge.js"],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ]
 }

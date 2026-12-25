@@ -61,21 +61,31 @@
   };
 
   const findSidebar = () => {
-    const maxW = Math.min(540, Math.floor(innerWidth * 0.45));
-    const link = document.querySelector('a[href*="inbox_group_id"], a[href*="partner_id"], [data-inbox-group-id]');
+    const maxW = Math.min(560, Math.floor(innerWidth * 0.48));
+    const link = document.querySelector('a[href*="inbox_group_id"], a[href*="partner_id"], [data-inbox-group-id], [data-partner-id]');
     if (link) {
       let p = link.parentElement;
       while (p && p !== document.body) {
         const r = p.getBoundingClientRect();
-        if (isScrollable(p) && r.width <= maxW && r.left < innerWidth * 0.35) return p;
+        if (isScrollable(p) && r.width <= maxW && r.left < innerWidth * 0.42) return p;
         p = p.parentElement;
       }
     }
+    const timeHintRe = /(오전|오후)\s*\d{1,2}:\d{2}|\d+\s*(분|시간|일)\s*전|어제|오늘|\d{1,2}[./-]\d{1,2}/;
     const cands = Array.from(document.querySelectorAll('div, ul, section, aside, nav'))
       .filter(isScrollable)
-      .map((el) => ({ el, r: el.getBoundingClientRect() }))
-      .filter(({ r }) => r.width >= 160 && r.width <= maxW && r.height >= 250 && r.left < innerWidth * 0.35)
-      .sort((a, b) => (a.r.left - b.r.left) || (b.el.scrollHeight - a.el.scrollHeight));
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const rowHits = Array.from(el.querySelectorAll('li, a, [role="listitem"], [role="button"], div'))
+          .slice(0, 60)
+          .filter((c) => {
+            const cr = c.getBoundingClientRect();
+            return cr.height >= 40 && cr.height <= 180 && cr.width >= 140 && timeHintRe.test(c.innerText || '');
+          }).length;
+        return { el, r, rowHits };
+      })
+      .filter(({ r }) => r.width >= 180 && r.width <= maxW && r.height >= 240 && r.left < innerWidth * 0.42)
+      .sort((a, b) => (b.rowHits - a.rowHits) || (b.el.scrollHeight - a.el.scrollHeight) || (a.r.left - b.r.left));
     return cands.length ? cands[0].el : null;
   };
 
@@ -243,6 +253,101 @@
     }
   };
 
+  const extractApiInboxRooms = (node, out, depth = 0) => {
+    const eng = E();
+    if (!node || !eng || depth > 8) return;
+    if (Array.isArray(node)) { node.forEach((x) => extractApiInboxRooms(x, out, depth + 1)); return; }
+    if (typeof node !== 'object') return;
+    const ig = asId(node.inbox_group_id ?? node.inboxGroupId ?? node.group_id ?? node.groupId);
+    const partnerObj = (node.partner && typeof node.partner === 'object') ? node.partner : null;
+    const pid = asId(node.partner_id ?? node.partnerId ?? (partnerObj && (partnerObj.id ?? partnerObj.user_id ?? partnerObj.userid)));
+    const nick = clean(
+      node.partner_nickname ?? node.partnerNickname ?? node.nickname ?? node.username ??
+      (partnerObj && (partnerObj.nickname ?? partnerObj.username ?? partnerObj.name)) ?? ''
+    );
+    const lmObj = (node.last_message && typeof node.last_message === 'object')
+      ? node.last_message
+      : ((node.lastMessage && typeof node.lastMessage === 'object') ? node.lastMessage : null);
+    const preview = clean(
+      (typeof node.last_message === 'string' ? node.last_message : '') ||
+      (typeof node.lastMessage === 'string' ? node.lastMessage : '') ||
+      (lmObj && (lmObj.message ?? lmObj.content ?? lmObj.text ?? lmObj.body)) ||
+      node.last_msg_preview || ''
+    );
+    const lastAt = clean(
+      node.last_message_at ?? node.lastMessageAt ?? node.updated_at ?? node.updatedAt ??
+      (lmObj && (lmObj.created_at ?? lmObj.createdAt)) ?? ''
+    );
+    if ((ig || pid) && (nick || preview)) {
+      const keyId = ig || `pid_${pid}`;
+      out.push({
+        inbox_group_id: keyId,
+        partner_id: pid,
+        nickname: nick || (ig ? `고객_${ig}` : `고객_${pid}`),
+        is_starred: (node.is_starred || node.isStarred || node.starred) ? 1 : 0,
+        last_msg_at: lastAt,
+        last_msg_preview: preview,
+        last_sender: '',
+        inbox_url: eng.buildInboxUrl(keyId, pid),
+      });
+      return;
+    }
+    for (const v of Object.values(node)) {
+      if (v && typeof v === 'object') extractApiInboxRooms(v, out, depth + 1);
+    }
+  };
+
+  let passivePersistTimer = null;
+  let passiveThreadMsgs = [];
+  let passiveActiveKey = '';
+
+  const schedulePassivePersist = () => {
+    clearTimeout(passivePersistTimer);
+    passivePersistTimer = setTimeout(() => {
+      if (!running) persist();
+    }, 900);
+  };
+
+  const upsertListRoom = (room) => {
+    const eng = E();
+    if (!room || !room.inbox_group_id || !eng) return false;
+    const prev = dbMap.get(room.inbox_group_id);
+    if (prev) {
+      let dirty = false;
+      if (room.nickname && (!prev.nickname || prev.nickname.startsWith('고객_'))) { prev.nickname = room.nickname; dirty = true; }
+      if (room.partner_id && !prev.partner_id) { prev.partner_id = room.partner_id; dirty = true; }
+      if (room.inbox_url && (!prev.inbox_url || prev.inbox_url.includes('inbox_group_id=&'))) { prev.inbox_url = room.inbox_url; dirty = true; }
+      if (room.last_msg_at && room.last_msg_at !== prev.last_msg_at) { prev.last_msg_at = room.last_msg_at; dirty = true; }
+      if (room.last_msg_preview && clean(room.last_msg_preview) !== clean(prev.last_msg_preview)) {
+        prev.last_msg_preview = room.last_msg_preview;
+        if (prev.crawl_status !== 'DONE') {
+          const seedMsgs = [{ sender: 'PARTNER', body: room.last_msg_preview, is_order_event: eng.ORDER_EVENT_RE.test(room.last_msg_preview) ? 1 : 0 }];
+          prev.analysis = eng.analyzeLead({ ...prev, ...room }, seedMsgs);
+          prev.recent_msgs = compactMsgs(seedMsgs);
+        }
+        prev.updated_at = new Date().toISOString();
+        dirty = true;
+      }
+      return dirty;
+    }
+
+    const seedMsgs = room.last_msg_preview
+      ? [{ sender: 'PARTNER', body: room.last_msg_preview, is_order_event: eng.ORDER_EVENT_RE.test(room.last_msg_preview) ? 1 : 0 }]
+      : [];
+    const analysis = eng.analyzeLead({ ...room, outreach_status: '미발송' }, seedMsgs);
+    dbMap.set(room.inbox_group_id, {
+      ...room,
+      crawl_status: 'LIST_ONLY',
+      outreach_status: analysis.priority_grade === 'SKIP' ? '제외' : '미발송',
+      memo: '',
+      manual_stage: '',
+      recent_msgs: compactMsgs(seedMsgs),
+      analysis,
+      updated_at: new Date().toISOString(),
+    });
+    return true;
+  };
+
   window.addEventListener('message', (event) => {
     if (event.source !== window || !event.data || !event.data.__kmongDbHook) return;
     if (event.data.__kmongRateLimit) {
@@ -250,12 +355,41 @@
         rateLimitedStatus = Number(event.data.status) || 403;
         stopFlag = true;
         progress.rateLimited = true;
-        progress.message = `⚠️ 크몽 요청 제한(${rateLimitedStatus}) 감지 · 즉시 중단하고 저장 중...`;
+        progress.message = `⚠️ 크몽 채팅 요청 제한(${rateLimitedStatus}) 감지 · 즉시 중단하고 지금까지 모은 고객을 저장 중...`;
         notify();
       }
       return;
     }
-    if (capturing) extractApiMsgs(event.data.data, threadApiMsgs);
+    if (capturing) {
+      extractApiMsgs(event.data.data, threadApiMsgs);
+      return;
+    }
+    // Passive auto-capture while user simply browses or replies on Kmong (zero extra HTTP requests!)
+    if (!running && /\/inboxes/i.test(location.pathname || '')) {
+      const foundRooms = [];
+      extractApiInboxRooms(event.data.data, foundRooms);
+      if (foundRooms.length) {
+        let changed = false;
+        for (const rm of foundRooms) {
+          if (upsertListRoom(rm)) changed = true;
+        }
+        if (changed) schedulePassivePersist();
+      }
+      const curParams = parseParams(location.href);
+      const curKey = curParams.ig || (curParams.pid ? `pid_${curParams.pid}` : '');
+      if (curKey) {
+        if (curKey !== passiveActiveKey) {
+          passiveActiveKey = curKey;
+          passiveThreadMsgs = [];
+        }
+        const before = passiveThreadMsgs.length;
+        extractApiMsgs(event.data.data, passiveThreadMsgs);
+        if (passiveThreadMsgs.length > before) {
+          if (passiveThreadMsgs.length > 60) passiveThreadMsgs = passiveThreadMsgs.slice(-60);
+          schedulePassiveActiveCapture();
+        }
+      }
+    }
   });
 
   const dispatchClick = (el) => {
@@ -563,6 +697,7 @@
       const sidebar = findSidebar();
       let lastScrollAnchor = 0;
       let totalSkippedAll = 0;
+      let totalScannedAll = 0;
       let reachedAnyCap = false;
       let finishedAllNaturally = false;
 
@@ -583,6 +718,7 @@
         let scannedCount = 0;
         let roundSkipped = 0;
         let reachedBatchCap = false;
+        let listDirty = false;
         const maxScrolls = isAuto ? 240 : (isFull ? 80 : 5);
         let stale = 0;
 
@@ -601,20 +737,29 @@
             if (unchanged) {
               prev.last_msg_at = r.last_msg_at || prev.last_msg_at;
               roundSkipped += 1;
-            } else if (queue.length < batchLimit) {
-              queue.push(r);
             } else {
-              reachedBatchCap = true;
+              // Save list-level customer record immediately so data accumulates from second 1
+              if (upsertListRoom(r)) listDirty = true;
+              if (queue.length < batchLimit) {
+                queue.push(r);
+              } else {
+                reachedBatchCap = true;
+              }
             }
 
             if (!isFull && scannedCount >= hotScanLimit) break;
           }
 
+          if (listDirty) {
+            listDirty = false;
+            await persist();
+          }
+
           progress.step = Math.min(queue.length, batchLimit);
           progress.total = batchLimit;
           progress.message = isAuto
-            ? `[${round}회차] 목록 확인 중... (스캔 ${scannedCount}명 · 이번 배치 ${queue.length}/${batchLimit}명 · 누적 ${progress.doneCount}명)`
-            : `목록 확인 중... (스캔 ${scannedCount}명 · 수집대상 ${queue.length}/${batchLimit}명)`;
+            ? `[${round}회차] 목록 확인 중... (발견 ${scannedCount}명 · 전체저장 ${dbMap.size}명 · 이번 배치 ${queue.length}/${batchLimit}명)`
+            : `목록 확인 중... (발견 ${scannedCount}명 · 전체저장 ${dbMap.size}명 · 상세수집 ${queue.length}/${batchLimit}명)`;
           notify();
 
           if (queue.length >= batchLimit) {
@@ -634,6 +779,7 @@
         }
 
         if (sidebar && !reachedBatchCap) lastScrollAnchor = sidebar.scrollTop;
+        totalScannedAll = Math.max(totalScannedAll, scannedCount);
         totalSkippedAll = Math.max(totalSkippedAll, roundSkipped);
         progress.skippedCount = totalSkippedAll;
 
@@ -727,18 +873,20 @@
       if (rateLimitedStatus) {
         progress.rateLimited = true;
         progress.cooldownLeftSec = 0;
-        progress.message = `⚠️ 크몽 요청 제한(${rateLimitedStatus}) 감지되어 즉시 멈췄습니다. 지금까지 ${progress.doneCount}명 저장됨 · 5~10분 뒤 다시 [이어하기] 해주세요.`;
+        progress.message = `⚠️ 크몽 요청 제한(${rateLimitedStatus}) 감지되어 즉시 멈췄습니다. 지금까지 ${dbMap.size}명 저장됨 · 5~10분 뒤 다시 [이어하기] 해주세요.`;
       } else if (stopFlag) {
         progress.cooldownLeftSec = 0;
-        progress.message = `중지됨 (누적 ${progress.doneCount}명 저장 · 다음 실행 시 자동으로 이어하기)`;
+        progress.message = `중지됨 (이번 ${progress.doneCount}명 · 전체 ${dbMap.size}명 저장 · 다음 실행 시 자동으로 이어하기)`;
+      } else if (finishedAllNaturally && totalScannedAll === 0 && progress.doneCount === 0) {
+        progress.message = `⚠️ 크몽 대화 목록을 못 찾았어요 (목록창=${sidebar ? '감지됨' : '미감지'}). 크몽 메시지함(kmong.com/inboxes)에서 F5 새로고침 후 다시 눌러주세요.`;
       } else if (finishedAllNaturally && progress.doneCount === 0) {
-        progress.message = `이미 최신 상태입니다! (기존 ${totalSkippedAll}명 변동 없음)`;
+        progress.message = `이미 최신 상태입니다! (기존 ${totalSkippedAll}명 변동 없음 · 전체 ${dbMap.size}명 저장됨)`;
       } else if (finishedAllNaturally) {
-        progress.message = `🎉 전체 수집 완료! 총 ${progress.doneCount}명 신규·최신화 (기존 유지 ${totalSkippedAll}명)`;
+        progress.message = `🎉 전체 수집 완료! 총 ${progress.doneCount}명 신규·최신화 (전체 ${dbMap.size}명 저장됨)`;
       } else if (reachedAnyCap) {
-        progress.message = `✅ 안전 1회분(${progress.doneCount}명) 저장 완료! 1~2분 쉬었다가 다시 누르거나 [🔄 끝까지 안전 자동 수집]을 이용하세요.`;
+        progress.message = `✅ 안전 1회분(${progress.doneCount}명) 저장 완료! (전체 ${dbMap.size}명) 1~2분 쉬었다가 다시 누르거나 [🔄 끝까지 자동 모으기]를 이용하세요.`;
       } else {
-        progress.message = `완료! 신규·최신화 ${progress.doneCount}명 · 기존 유지 ${totalSkippedAll}명`;
+        progress.message = `완료! 신규·최신화 ${progress.doneCount}명 · 전체 ${dbMap.size}명 저장됨`;
       }
     } catch (err) {
       progress.message = `오류: ${err && err.message ? err.message : String(err)}`;
@@ -754,6 +902,143 @@
       try { chrome.runtime.sendMessage({ type: 'SIMPLE_DONE', progress: { ...progress }, saved }); } catch (_) {}
     }
   };
+
+  // Passive Auto-Capture: automatically accumulates sidebar rooms & opened chats while user browses Kmong (0 extra requests!)
+  let passiveActiveTimer = null;
+  let lastPassiveUrl = '';
+  let lastPassiveRowCount = -1;
+
+  const passiveScanSidebar = () => {
+    if (running || !/\/inboxes/i.test(location.pathname || '')) return;
+    const sidebar = findSidebar();
+    const rows = getSidebarRows(sidebar);
+    if (!rows.length) return;
+    let changed = false;
+    for (const el of rows) {
+      const r = parseRowStrict(el);
+      if (r && upsertListRoom(r)) changed = true;
+    }
+    if (changed) schedulePassivePersist();
+  };
+
+  const passiveCaptureActiveRoom = () => {
+    if (running || !/\/inboxes/i.test(location.pathname || '')) return;
+    const eng = E();
+    if (!eng) return;
+    const params = parseParams(location.href);
+    const keyId = params.ig || (params.pid ? `pid_${params.pid}` : '');
+    if (!keyId) return;
+
+    const sidebar = findSidebar();
+    const chatPane = findChatPane(sidebar);
+    const domMsgs = extractChatBubbles(chatPane, sidebar);
+    const seen = new Set();
+    const merged = [];
+    for (const m of [...domMsgs, ...passiveThreadMsgs]) {
+      const k = `${m.sender}|${clean(m.body).slice(0, 120)}`;
+      if (m.body && !seen.has(k)) {
+        seen.add(k);
+        merged.push(m);
+      }
+    }
+    if (!merged.length) return;
+
+    const prev = dbMap.get(keyId);
+    // Find matching sidebar row to get accurate nickname/time if not yet present
+    let rowMeta = null;
+    for (const el of getSidebarRows(sidebar)) {
+      const p = parseRowStrict(el);
+      if (p && (p.inbox_group_id === keyId || (params.pid && p.partner_id === params.pid))) {
+        rowMeta = p;
+        break;
+      }
+    }
+
+    const recent30 = merged.slice(-30);
+    const room = {
+      inbox_group_id: keyId,
+      partner_id: params.pid || (rowMeta && rowMeta.partner_id) || (prev && prev.partner_id) || '',
+      nickname: (rowMeta && rowMeta.nickname) || (prev && prev.nickname) || `고객_${keyId}`,
+      is_starred: (rowMeta && rowMeta.is_starred) || (prev && prev.is_starred) || 0,
+      last_msg_at: (rowMeta && rowMeta.last_msg_at) || (prev && prev.last_msg_at) || '오늘',
+      last_msg_preview: (rowMeta && rowMeta.last_msg_preview) || recent30[recent30.length - 1].body || (prev && prev.last_msg_preview) || '',
+      last_sender: recent30[recent30.length - 1].sender || (prev && prev.last_sender) || '',
+      inbox_url: eng.buildInboxUrl(keyId, params.pid || (prev && prev.partner_id) || ''),
+    };
+
+    const analysis = eng.analyzeLead(
+      { ...room, outreach_status: (prev && prev.outreach_status) || '미발송' },
+      recent30
+    );
+    const preservedStatus = (prev && prev.outreach_status && prev.outreach_status !== '미발송')
+      ? prev.outreach_status
+      : (analysis.priority_grade === 'SKIP' ? '제외' : '미발송');
+
+    dbMap.set(keyId, {
+      ...room,
+      crawl_status: 'DONE',
+      outreach_status: preservedStatus,
+      memo: (prev && prev.memo) || '',
+      manual_stage: (prev && prev.manual_stage) || '',
+      recent_msgs: compactMsgs(recent30),
+      analysis,
+      updated_at: new Date().toISOString(),
+    });
+    schedulePassivePersist();
+  };
+
+  function schedulePassiveActiveCapture() {
+    clearTimeout(passiveActiveTimer);
+    passiveActiveTimer = setTimeout(passiveCaptureActiveRoom, 1200);
+  }
+
+  // Keep dbMap synced if user edits memos/status in Online Admin or Sidebar
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes[STORAGE_KEY]) {
+      const nv = changes[STORAGE_KEY].newValue;
+      if (nv && Array.isArray(nv.items)) {
+        for (const it of nv.items) {
+          if (!it || !it.inbox_group_id) continue;
+          const cur = dbMap.get(it.inbox_group_id);
+          if (!cur) {
+            dbMap.set(it.inbox_group_id, it);
+          } else {
+            if (it.memo !== undefined) cur.memo = it.memo;
+            if (it.manual_stage !== undefined) cur.manual_stage = it.manual_stage;
+            if (it.outreach_status !== undefined) cur.outreach_status = it.outreach_status;
+          }
+        }
+      }
+    }
+  });
+
+  // Start lightweight passive observer on Kmong inbox pages
+  if (/\/inboxes/i.test(location.pathname || '')) {
+    hydrate().then(() => {
+      setTimeout(() => { passiveScanSidebar(); passiveCaptureActiveRoom(); }, 1500);
+      setTimeout(() => { passiveScanSidebar(); passiveCaptureActiveRoom(); }, 4000);
+    });
+    setInterval(() => {
+      if (running || !/\/inboxes/i.test(location.pathname || '')) return;
+      const sidebar = findSidebar();
+      const rows = getSidebarRows(sidebar);
+      if (rows.length !== lastPassiveRowCount) {
+        lastPassiveRowCount = rows.length;
+        passiveScanSidebar();
+      }
+      if (location.href !== lastPassiveUrl) {
+        lastPassiveUrl = location.href;
+        const p = parseParams(location.href);
+        const k = p.ig || (p.pid ? `pid_${p.pid}` : '');
+        if (k !== passiveActiveKey) {
+          passiveActiveKey = k;
+          passiveThreadMsgs = [];
+        }
+        passiveScanSidebar();
+        schedulePassiveActiveCapture();
+      }
+    }, 2500);
+  }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || !msg.type) return;

@@ -108,6 +108,14 @@ chrome.runtime.onMessage.addListener((msg) => {
   }
 });
 
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[STORAGE_KEY]) {
+    const nv = changes[STORAGE_KEY].newValue;
+    if (nv && Array.isArray(nv.items)) renderSummary(nv.items, nv.savedAt);
+    else renderSummary([], '');
+  }
+});
+
 async function start(mode) {
   if (!activeTabId) return;
   await ensureReady(activeTabId);
