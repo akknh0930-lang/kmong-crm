@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "크몽 간편 영업 CRM",
-  "version": "2.4.0",
-  "description": "Cloudflare 온라인 대시보드 실시간 동기화 · 끝까지 안전 자동 수집(20명→90초 휴식·403 즉시중단) · 실측 바이럴 감사 · 인페이지 CRM · 텔레그램 리포트",
+  "name": "크몽 간편 영업 CRM (초보자용)",
+  "version": "3.0.0",
+  "description": "마케팅 초보자도 보고 3초 만에 따라 하는 크몽 영업 도우미 · 자동 안전 수집 · 채팅창 바로입력 · 금지어 경고 · 온라인 어드민 자동 연동",
   "permissions": [
     "tabs",
     "activeTab",
@@ -21,7 +21,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "크몽 간편 영업 CRM v2.0",
+    "default_title": "크몽 간편 영업 CRM v3.0",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icon16.png",
@@ -44,6 +44,14 @@
     {
       "matches": ["https://kmong.com/*", "https://*.kmong.com/*"],
       "js": ["engine.js", "content.js", "sidebar_ui.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://akknh0930-lang.github.io/kmong-crm*",
+        "https://*.pages.dev/*"
+      ],
+      "js": ["web_bridge.js"],
       "run_at": "document_idle"
     }
   ]

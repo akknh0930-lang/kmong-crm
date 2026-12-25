@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>크몽 영업 CRM 온라인 대시보드 (Cloudflare)</title>
+  <title>크몽 간편 영업 도우미 — 온라인 어드민</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: "Malgun Gothic", -apple-system, BlinkMacSystemFont, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; font-size: 13px; }
     .hidden { display: none !important; }
 
-    /* PIN Login Gate */
+    /* PIN Login Gate (shown automatically when Cloudflare PIN is active) */
     .gate {
       min-height: 100vh;
       display: flex;
@@ -20,14 +20,14 @@
     }
     .gate-card {
       width: 100%;
-      max-width: 400px;
+      max-width: 420px;
       background: #fff;
       border-radius: 16px;
       padding: 26px 24px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, .35);
     }
     .gate-card h1 { margin: 0 0 6px; font-size: 20px; color: #0f172a; }
-    .gate-sub { font-size: 12.5px; color: #64748b; margin-bottom: 18px; line-height: 1.5; }
+    .gate-sub { font-size: 12.5px; color: #64748b; margin-bottom: 16px; line-height: 1.55; }
     .gate-status { font-size: 12px; padding: 9px 11px; border-radius: 8px; margin-bottom: 14px; line-height: 1.5; }
     .gate-status.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
     .gate-status.warn { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
@@ -36,23 +36,39 @@
     .gate-remember { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #475569; margin-bottom: 14px; cursor: pointer; }
     .gate-err { color: #dc2626; font-size: 12px; font-weight: 700; margin-top: 10px; min-height: 18px; }
 
-    /* Main Dashboard */
+    /* Main Online Admin */
     .top { background: #0f172a; color: #fff; padding: 14px 18px 12px; }
     .top-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .top h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .ver { font-size: 11px; background: #1e293b; color: #93c5fd; padding: 3px 8px; border-radius: 99px; }
-    .cloud-badge { font-size: 11px; background: #064e3b; color: #86efac; padding: 3px 8px; border-radius: 99px; font-weight: 700; }
+    .mode-badge { font-size: 11px; background: #064e3b; color: #86efac; padding: 3px 9px; border-radius: 99px; font-weight: 700; }
     .top-actions { display: flex; gap: 6px; flex-wrap: wrap; }
     .meta { margin-top: 6px; font-size: 12px; color: #cbd5e1; line-height: 1.45; }
     .nav-tabs { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
-    .nav-tab { border: 1px solid #334155; background: #1e293b; color: #cbd5e1; padding: 7px 12px; border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
+    .nav-tab { border: 1px solid #334155; background: #1e293b; color: #cbd5e1; padding: 8px 13px; border-radius: 8px; font-weight: 700; font-size: 12.5px; cursor: pointer; }
     .nav-tab.active { background: #2563eb; border-color: #2563eb; color: #fff; }
-    .wrap { max-width: 1460px; margin: 0 auto; padding: 14px 16px 40px; }
+    .wrap { max-width: 1460px; margin: 0 auto; padding: 14px 16px 44px; }
     .view { display: none; }
     .view.active { display: block; }
+
+    /* Feynman Explainer Boxes */
+    .feynman-box {
+      background: #eff6ff;
+      border: 1.5px solid #bfdbfe;
+      border-radius: 11px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      color: #1e3a8a;
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+    .feynman-box strong { color: #0f172a; }
+    .steps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-top: 8px; }
+    .step-chip { background: #fff; border: 1px solid #dbeafe; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #1e293b; }
+
     .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
     .tabs { display: flex; gap: 5px; flex-wrap: wrap; }
-    .tab { border: 1px solid #cbd5e1; background: #fff; padding: 5px 10px; border-radius: 99px; cursor: pointer; font-weight: 700; font-size: 11.5px; color: #334155; }
+    .tab { border: 1px solid #cbd5e1; background: #fff; padding: 6px 10px; border-radius: 99px; cursor: pointer; font-weight: 700; font-size: 11.5px; color: #334155; }
     .tab.active { background: #0f172a; color: #fff; border-color: #0f172a; }
     .tab.alert { border-color: #fca5a5; color: #b91c1c; background: #fef2f2; }
     .tab.alert.active { background: #dc2626; color: #fff; border-color: #dc2626; }
@@ -62,13 +78,14 @@
     .btn-blue { background: #2563eb; color: #fff; }
     .btn-dark { background: #1e293b; color: #fff; }
     .btn-green { background: #16a34a; color: #fff; }
+    .btn-yellow { background: #ffd400; color: #111; }
     .btn-red { background: #dc2626; color: #fff; }
     .btn-gray { background: #e2e8f0; color: #1e293b; }
     .table-wrap { width: 100%; overflow-x: auto; border-radius: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.06); background: #fff; }
-    table { width: 100%; border-collapse: collapse; background: #fff; min-width: 780px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; min-width: 820px; }
     th, td { border-bottom: 1px solid #e2e8f0; padding: 9px 10px; text-align: left; vertical-align: top; }
     th { background: #f1f5f9; font-size: 11.5px; color: #475569; white-space: nowrap; }
-    tr.sent { opacity: .58; background: #f8fafc; }
+    tr.sent { opacity: .62; background: #f8fafc; }
     .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 700; margin: 1px 2px 1px 0; }
     .g-S { background: #dc2626; color: #fff; }
     .g-A { background: #ea580c; color: #fff; }
@@ -81,27 +98,28 @@
     .sla-cold { background: #e2e8f0; color: #475569; }
     .seg { background: #f1f5f9; color: #1e293b; }
     .score-pill { background: #0f172a; color: #fde047; }
-    .flag-g { display: inline-block; font-size: 10.5px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 1px 5px; border-radius: 5px; margin: 2px 2px 0 0; }
-    .flag-r { display: inline-block; font-size: 10.5px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 1px 5px; border-radius: 5px; margin: 2px 2px 0 0; }
-    .script { white-space: pre-wrap; margin: 0 0 6px; font-family: inherit; font-size: 12px; line-height: 1.48; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 7px 9px; max-width: 440px; }
+    .flag-g { display: inline-block; font-size: 10.5px; color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; padding: 2px 6px; border-radius: 5px; margin: 2px 2px 0 0; }
+    .flag-r { display: inline-block; font-size: 10.5px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; padding: 2px 6px; border-radius: 5px; margin: 2px 2px 0 0; }
+    .why-tip { font-size: 11.5px; color: #1e3a8a; background: #eff6ff; border-left: 3px solid #2563eb; padding: 5px 8px; border-radius: 4px; margin-bottom: 6px; line-height: 1.45; }
+    .script { white-space: pre-wrap; margin: 0 0 6px; font-family: inherit; font-size: 12px; line-height: 1.48; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 7px 9px; max-width: 450px; }
     .copy-btn { background: #2563eb; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
     .open-btn { display: inline-block; background: #ffd400; color: #111; text-decoration: none; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 700; }
-    .status-sel { padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; }
+    .status-sel { padding: 5px 7px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 12px; font-weight: 700; max-width: 135px; }
     .memo-in { width: 100%; margin-top: 5px; padding: 4px 6px; font-size: 11.5px; border: 1px solid #e2e8f0; border-radius: 5px; }
     .muted { color: #64748b; font-size: 11.5px; }
 
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; margin-bottom: 14px; }
     .kpi { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 13px 15px; }
     .kpi-lbl { font-size: 11.5px; color: #64748b; font-weight: 700; }
     .kpi-val { font-size: 24px; font-weight: 800; margin-top: 4px; color: #0f172a; }
-    .kpi-sub { font-size: 11px; color: #475569; margin-top: 3px; }
+    .kpi-sub { font-size: 11px; color: #475569; margin-top: 3px; line-height: 1.4; }
     .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
     .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 15px; margin-bottom: 14px; }
-    .card h2 { margin: 0 0 10px; font-size: 15px; }
+    .card h2 { margin: 0 0 8px; font-size: 15px; }
     .funnel-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-    .funnel-lbl { width: 110px; font-weight: 700; font-size: 12px; }
-    .funnel-bar-bg { flex: 1; height: 22px; background: #f1f5f9; border-radius: 6px; overflow: hidden; }
-    .funnel-bar { height: 100%; background: #2563eb; color: #fff; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; padding-left: 8px; min-width: 36px; transition: width .3s; }
+    .funnel-lbl { width: 135px; font-weight: 700; font-size: 12px; }
+    .funnel-bar-bg { flex: 1; height: 24px; background: #f1f5f9; border-radius: 6px; overflow: hidden; }
+    .funnel-bar { height: 100%; background: #2563eb; color: #fff; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; padding-left: 8px; min-width: 44px; transition: width .3s; }
     .field { margin-bottom: 10px; }
     .field label { display: block; font-weight: 700; font-size: 12px; margin-bottom: 4px; color: #334155; }
     .field input, .field textarea, .field select { width: 100%; border: 1px solid #cbd5e1; border-radius: 7px; padding: 8px 10px; font-size: 12.5px; font-family: inherit; }
@@ -117,86 +135,95 @@
   </style>
 </head>
 <body>
-  <!-- PIN LOCK SCREEN -->
-  <div id="pinGate" class="gate">
+  <!-- PIN LOCK SCREEN (auto-shown only when Cloudflare PIN backend is active) -->
+  <div id="pinGate" class="gate hidden">
     <div class="gate-card">
-      <h1>🔒 크몽 영업 CRM 온라인</h1>
-      <div class="gate-sub">Cloudflare Pages + KV로 24시간 동기화되는 전용 대시보드입니다.<br/>설정한 접속 비밀번호(PIN)를 입력해 주세요.</div>
-      <div id="gateHealth" class="gate-status ok">서버 상태 확인 중...</div>
+      <h1>🔒 크몽 영업 도우미 온라인 어드민</h1>
+      <div class="gate-sub">외부 사람이 고객 목록을 보지 못하게 비밀번호로 잠겨 있어요.<br/>대표님/담당자님께 안내받은 비밀번호(PIN)를 입력해 주세요.</div>
+      <div id="gateHealth" class="gate-status ok">서버 연결 확인 중...</div>
       <form id="pinForm">
         <input id="pinInput" class="gate-in" type="password" placeholder="접속 비밀번호 (PIN)" autocomplete="current-password" required />
         <label class="gate-remember">
           <input id="pinRemember" type="checkbox" checked />
-          이 기기에서 로그인 유지
+          이 기기에서 로그인 유지하기
         </label>
-        <button id="btnUnlock" class="btn btn-blue" style="width:100%;padding:11px;font-size:14px;" type="submit">잠금 해제</button>
+        <button id="btnUnlock" class="btn btn-blue" style="width:100%;padding:11px;font-size:14px;" type="submit">잠금 해제하고 시작하기</button>
         <div id="pinErr" class="gate-err"></div>
       </form>
     </div>
   </div>
 
-  <!-- MAIN ONLINE DASHBOARD -->
-  <div id="appShell" class="hidden">
+  <!-- MAIN ONLINE ADMIN -->
+  <div id="appShell">
     <div class="top">
       <div class="top-row">
         <h1>
-          크몽 영업 CRM 온라인
-          <span class="ver">v2.4.0</span>
-          <span class="cloud-badge" id="cloudBadge">☁️ Cloudflare KV</span>
+          🧑‍🏫 크몽 간편 영업 도우미 · 온라인 어드민
+          <span class="ver">v3.0.0</span>
+          <span class="mode-badge" id="modeBadge">🌐 온라인 어드민 준비 중...</span>
         </h1>
         <div class="top-actions">
+          <button id="btnDemo" class="btn btn-yellow">🎯 10초 연습 데이터</button>
           <button id="btnReload" class="btn btn-blue">🔄 새로고침</button>
           <label class="btn btn-gray" style="cursor:pointer;">
-            📥 JSON 올리기
+            📥 백업(JSON) 불러오기
             <input id="fileImportJson" type="file" accept=".json,application/json" style="display:none;" />
           </label>
-          <button id="btnCsv" class="btn btn-gray">CSV</button>
-          <button id="btnTxt" class="btn btn-gray">TXT</button>
-          <button id="btnJson" class="btn btn-gray">JSON</button>
-          <button id="btnLock" class="btn btn-red">🔒 잠금</button>
+          <button id="btnCsv" class="btn btn-gray">엑셀(CSV)</button>
+          <button id="btnJson" class="btn btn-gray">백업(JSON)</button>
+          <button id="btnLock" class="btn btn-red hidden">🔒 잠금</button>
         </div>
       </div>
-      <div id="meta" class="meta">불러오는 중...</div>
+      <div id="meta" class="meta">데이터를 불러오는 중...</div>
       <div class="nav-tabs">
-        <button class="nav-tab active" data-view="queue">📋 영업 큐 · SLA</button>
-        <button class="nav-tab" data-view="viral">📈 실측 바이럴 감사 · 김포 동기화</button>
-        <button class="nav-tab" data-view="analytics">📊 수주율 분석</button>
-        <button class="nav-tab" data-view="tools">💰 3단 견적 · 정책 린터</button>
-        <button class="nav-tab" data-view="audit">🎯 상세페이지 진단</button>
-        <button class="nav-tab" data-view="telegram">📨 텔레그램 발송</button>
+        <button class="nav-tab active" data-view="queue">📋 1. 오늘 연락할 고객</button>
+        <button class="nav-tab" data-view="viral">📈 2. 실제 매출 계산표</button>
+        <button class="nav-tab" data-view="analytics">📊 3. 내 영업 성적표</button>
+        <button class="nav-tab" data-view="tools">💰 4. 견적 계산기 · 금지어 검사</button>
+        <button class="nav-tab" data-view="audit">🎯 5. 내 상품 점수 매기기</button>
+        <button class="nav-tab" data-view="telegram">☁️ 6. 클라우드 · 텔레그램</button>
       </div>
     </div>
 
     <div class="wrap">
-      <!-- TAB 1: QUEUE -->
+      <!-- TAB 1: TODAY'S CUSTOMERS -->
       <section id="view-queue" class="view active">
+        <div class="feynman-box">
+          <strong>🧑‍🏫 처음 쓰시나요? 어려운 마케팅 용어 몰라도 딱 3단계만 따라 하면 됩니다!</strong>
+          <div class="steps-grid">
+            <div class="step-chip"><strong>1단계 · 누구부터 연락할까?</strong><br/>맨 위에 뜨는 <strong>🚨 빨리 답장 / 🎁 단골 / 🔥 1~3일</strong> 고객이 제일 결제 잘 되는 분들입니다.</div>
+            <div class="step-chip"><strong>2단계 · 무슨 말을 보낼까?</strong><br/>직접 고민하지 말고 <strong>[📋 멘트 복사]</strong> 누른 뒤, 노란 <strong>[채팅 열기]</strong> 눌러 크몽에 붙여넣고 보내세요!</div>
+            <div class="step-chip"><strong>3단계 · 보내고 난 뒤에는?</strong><br/>오른쪽 상태를 <strong>[📤 멘트 보냄]</strong>으로 바꾸세요. 답장 오면 <strong>[💬 답장 옴!]</strong>, 결제하면 <strong>[🎉 결제 성공!]</strong> 체크!</div>
+          </div>
+        </div>
+
         <div class="toolbar">
           <div class="tabs" id="filterTabs">
-            <button class="tab active" data-filter="ALL">전체</button>
-            <button class="tab alert" data-filter="URGENT">🚨 48h초과 · 응답시급</button>
-            <button class="tab" data-filter="UPSELL_GOLD">💎 납품직후 업셀</button>
-            <button class="tab" data-filter="HOT">🔥 HOT (1~3일)</button>
-            <button class="tab" data-filter="WARM">🌤️ WARM (4~14일)</button>
-            <button class="tab" data-filter="COLD">❄️ COLD (15일+)</button>
-            <button class="tab" data-filter="S">S급</button>
-            <button class="tab" data-filter="기존거래처">기존거래처</button>
-            <button class="tab" data-filter="대행사">대행사</button>
-            <button class="tab" data-filter="UNSENT">미발송만</button>
+            <button class="tab active" data-filter="ALL">전체 보기</button>
+            <button class="tab alert" data-filter="URGENT">🚨 지금 빨리 연락!</button>
+            <button class="tab" data-filter="UPSELL_GOLD">🎁 방금 끝난 단골 (추가제안)</button>
+            <button class="tab" data-filter="HOT">🔥 견적 후 1~3일 (골든타임)</button>
+            <button class="tab" data-filter="WARM">🌤️ 4~14일 조용함</button>
+            <button class="tab" data-filter="COLD">❄️ 보름 넘게 조용함</button>
+            <button class="tab" data-filter="S">⭐ 1순위만</button>
+            <button class="tab" data-filter="기존거래처">🤝 단골만</button>
+            <button class="tab" data-filter="대행사">🏢 대행사만</button>
+            <button class="tab" data-filter="UNSENT">⏳ 아직 안 보낸 고객</button>
           </div>
-          <input id="searchBox" class="search" type="search" placeholder="닉네임·업종·키워드·메모 검색..." />
+          <input id="searchBox" class="search" type="search" placeholder="고객 이름·업종·메모 검색..." />
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th style="width:40px;">#</th>
-                <th style="width:115px;">등급 · SLA · 점수</th>
-                <th style="width:115px;">세그먼트 · 단계</th>
-                <th style="width:160px;">고객 · 업종 · 메모</th>
-                <th style="width:185px;">그린/레드 플래그 · 맥락</th>
-                <th>맞춤 영업 멘트 (복붙)</th>
-                <th style="width:90px;">대화 열기</th>
-                <th style="width:96px;">발송상태</th>
+                <th style="width:36px;">#</th>
+                <th style="width:140px;">우선순위 · 지금 상태</th>
+                <th style="width:130px;">어떤 고객인가요?</th>
+                <th style="width:165px;">고객 이름 · 업종 · 메모</th>
+                <th style="width:205px;">체크 포인트 (좋은점 / 주의점)</th>
+                <th>이 멘트 그대로 보내세요! (복붙)</th>
+                <th style="width:92px;">채팅 열기</th>
+                <th style="width:132px;">연락 결과 체크</th>
               </tr>
             </thead>
             <tbody id="tbody"></tbody>
@@ -204,181 +231,194 @@
         </div>
       </section>
 
-      <!-- TAB 2: REAL VIRAL AUDIT -->
+      <!-- TAB 2: REAL REVENUE CALCULATOR -->
       <section id="view-viral" class="view">
-        <div class="lint-ok" style="margin-bottom:14px;font-size:12px;">
-          🛡️ <strong>실측 원칙 100% 준수 모드</strong> — ALKO 등 별도 상품 100% 배제 · 임의 단가 0% · 오직 크몽 실제 대화 내역에서 추출된 <strong>바이럴 상품명 · 실제 결제/견적 단가 · 반복 주기 · 업종 · 이탈 사유</strong>만으로 집계합니다.
+        <div class="feynman-box">
+          <strong>💡 이 화면은 뭐하는 곳인가요?</strong><br/>
+          실제 크몽 채팅에서 고객들과 나눈 <strong>진짜 상품명과 진짜 금액만</strong> 모아서, "우리가 지금 고객들에게 연락을 돌리면 실제로 얼마 정도 매출이 나올까?"를 3가지(적게 잡았을 때 / 보통일 때 / 잘 됐을 때)로 계산해 주는 화면이에요. <em>(상상해서 넣은 가짜 금액 0원!)</em>
         </div>
         <div class="kpi-grid" id="viralKpiGrid"></div>
         <div class="card">
-          <h2>💰 실측 매출 창출 시뮬레이션 (보수 / 기준 / 공격)</h2>
+          <h2>💰 예상 매출 계산표 (보수=적게 / 기준=보통 / 공격=잘됐을 때)</h2>
           <div class="table-wrap"><table id="viralSimTable"></table></div>
         </div>
         <div class="card">
-          <h2>📦 실제 바이럴 상품별 실측 집계</h2>
+          <h2>📦 크몽에서 실제로 많이 문의 온 상품별 정리</h2>
           <div class="table-wrap"><table id="viralProdTable"></table></div>
         </div>
         <div class="card">
-          <h2>🚀 즉시 발송 TOP 리스트</h2>
+          <h2>🚀 오늘 제일 먼저 연락할 돈 되는 고객 TOP 리스트</h2>
           <div class="table-wrap"><table id="viralTopTable"></table></div>
         </div>
         <div class="two-col">
           <div class="card">
-            <h2>📨 CTO(8285810002) 실측 보고서</h2>
+            <h2>📨 대표님(CTO) 보고서 만들기 & 전송</h2>
             <div class="grid3" style="margin-bottom:8px;">
-              <div class="field" style="margin-bottom:0;">
-                <label>분산 큐 작업 ID</label>
-                <input id="viralJobId" value="job_20261225_150053_6ad2a20d" />
-              </div>
-              <div class="field" style="margin-bottom:0;">
-                <label>CTO Chat ID</label>
-                <input id="viralCtoChatId" value="8285810002" />
-              </div>
+              <div class="field" style="margin-bottom:0;"><label>작업 번호 (그대로 두세요)</label><input id="viralJobId" value="job_20261225_150053_6ad2a20d" /></div>
+              <div class="field" style="margin-bottom:0;"><label>받을 텔레그램 ID</label><input id="viralCtoChatId" value="8285810002" /></div>
             </div>
-            <div class="field">
-              <textarea id="viralReportPreview" rows="12" style="font-size:12px;line-height:1.45;"></textarea>
-            </div>
+            <div class="field"><textarea id="viralReportPreview" rows="11" style="font-size:12px;line-height:1.45;"></textarea></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button id="btnViralCopy" class="btn btn-blue">📋 복사</button>
-              <button id="btnViralSendCto" class="btn btn-green" style="flex:1;">📨 CTO께 텔레그램 즉시 보고</button>
+              <button id="btnViralCopy" class="btn btn-blue">📋 보고서 복사</button>
+              <button id="btnViralSendCto" class="btn btn-green" style="flex:1;">📨 텔레그램으로 바로 보고하기</button>
             </div>
             <div id="viralSendStatus" class="muted" style="margin-top:8px;"></div>
           </div>
           <div class="card">
-            <h2>🔄 김포 PC 동기화 (`kmong_real_audit`)</h2>
+            <h2>🔄 김포 PC와 파일 동기화 (필요할 때만)</h2>
             <p class="muted" style="margin-top:0;line-height:1.5;">
-              <code>kmong_real_audit.json</code>과 <code>sync_to_gimpo.bat</code>을 받아 실행하면 김포 PC 버스에 즉시 동기화됩니다.
+              1번과 2번 파일을 같은 폴더에 저장한 뒤 <code>sync_to_gimpo.bat</code>을 더블클릭하면 김포 PC에도 보고 내용이 자동 전달됩니다.
             </p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
               <button id="btnDownloadAuditJson" class="btn btn-blue">1) kmong_real_audit.json</button>
               <button id="btnDownloadSyncBat" class="btn btn-dark">2) sync_to_gimpo.bat</button>
             </div>
-            <div class="field">
-              <label>CMD 명령 미리보기</label>
-              <textarea id="viralCmdPreview" rows="4" readonly style="font-size:11.5px;background:#f8fafc;"></textarea>
-            </div>
+            <div class="field"><label>CMD 명령 미리보기</label><textarea id="viralCmdPreview" rows="4" readonly style="font-size:11.5px;background:#f8fafc;"></textarea></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 3: ANALYTICS -->
+      <!-- TAB 3: SALES SCORECARD -->
       <section id="view-analytics" class="view">
+        <div class="feynman-box">
+          <strong>💡 이 화면은 뭐하는 곳인가요?</strong><br/>
+          "내가 연락한 10명 중에 몇 명이 답장을 줬고, 몇 명이 실제로 결제했는지" 한눈에 보는 <strong>내 영업 성적표</strong>예요! 어떤 업종(예: 병원, 쇼핑몰)에서 결제가 제일 잘 되는지 알면 다음엔 그쪽 고객을 더 열심히 챙기면 됩니다.
+        </div>
         <div class="kpi-grid" id="kpiGrid"></div>
         <div class="card">
-          <h2>📈 영업 파이프라인 전환 퍼널</h2>
+          <h2>📈 고객이 결제까지 가는 흐름 (문의 → 연락함 → 답장 옴 → 결제 성공!)</h2>
           <div id="funnelBox"></div>
         </div>
         <div class="two-col">
           <div class="card">
-            <h2>🏆 업종별 실제 수주율 (Win-Rate)</h2>
+            <h2>🏆 어떤 업종에서 결제가 제일 잘 될까요?</h2>
             <div class="table-wrap"><table id="industryTable" style="min-width:420px;"></table></div>
           </div>
           <div class="card">
-            <h2>🧩 세그먼트별 수주율 & 키워드 TOP 10</h2>
+            <h2>🧩 고객 유형별 결제율 & 잘 팔리는 키워드</h2>
             <div class="table-wrap" style="margin-bottom:12px;"><table id="segmentTable" style="min-width:420px;"></table></div>
             <div class="table-wrap"><table id="keywordTable" style="min-width:320px;"></table></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 4: QUOTE & LINTER -->
+      <!-- TAB 4: QUOTE CALCULATOR & FORBIDDEN WORD CHECKER -->
       <section id="view-tools" class="view">
+        <div class="feynman-box">
+          <strong>💡 왜 가격을 꼭 3개로 나누어 보내고, 금지어를 검사해야 할까요?</strong><br/>
+          1) <strong>3단계 가격표의 비밀:</strong> 가격을 1개만 말하면 고객은 "비싸네, 안 살래"로 끝납니다. 하지만 <strong>저렴 / ⭐추천 / 고급 3가지</strong>를 보여주면 사람은 심리적으로 대부분 <strong>가운데 '추천'</strong>을 고릅니다!<br/>
+          2) <strong>금지어 검사 필수:</strong> 크몽 채팅에 전화번호·카톡·계좌이체를 적으면 <strong>계정이 정지</strong>될 수 있어요. 보내기 전에 오른쪽에서 꼭 검사하세요!
+        </div>
         <div class="two-col">
           <div class="card">
-            <h2>💰 크몽 수수료 역산 · 3단 견적 계산기</h2>
+            <h2>💰 크몽 수수료 포함 · 3단계 가격표 자동 계산기</h2>
+            <p class="muted" style="margin-top:0;">우리가 손에 쥐고 싶은 금액(실수령)만 적으면, 크몽 수수료를 자동으로 더해서 3단계 견적 문구를 써드려요.</p>
             <div class="grid3">
-              <div class="field"><label>목표 실수령(원)</label><input id="calcNet" type="number" step="10000" value="500000" /></div>
-              <div class="field"><label>작업시간(h)</label><input id="calcHours" type="number" step="0.5" value="5" /></div>
-              <div class="field"><label>수수료율%(선택)</label><input id="calcFeePct" type="number" step="0.5" placeholder="자동구간" /></div>
+              <div class="field"><label>손에 쥘 금액 (원)</label><input id="calcNet" type="number" step="10000" value="500000" /></div>
+              <div class="field"><label>예상 작업시간 (시간)</label><input id="calcHours" type="number" step="0.5" value="5" /></div>
+              <div class="field"><label>직접 수수료% (비우면 자동)</label><input id="calcFeePct" type="number" step="0.5" placeholder="자동 계산" /></div>
             </div>
-            <button id="btnCalcQuote" class="btn btn-blue">역산 계산 & 3단 견적 생성</button>
+            <button id="btnCalcQuote" class="btn btn-blue">3단계 가격표 만들기</button>
             <div id="quoteResult" class="quote-box"></div>
           </div>
           <div class="card">
-            <h2>🛡️ 직거래 · 외부연락 정책위반 린터</h2>
+            <h2>🛡️ 크몽 금지어 사전 검사기 (계정 정지 예방!)</h2>
+            <p class="muted" style="margin-top:0;">보낼 메시지를 붙여넣으면 위험한 단어(전화번호·카톡·ㅋㅌ·공일공·계좌·이메일)를 바로 찾아 안전한 말로 바꿔드려요.</p>
             <div class="field">
-              <label>검사할 메시지</label>
-              <textarea id="lintInput" rows="5" placeholder="크몽 메시지로 보낼 내용을 입력하세요..."></textarea>
+              <label>보내기 전에 여기에 붙여넣어 보세요</label>
+              <textarea id="lintInput" rows="5" placeholder="예: 카톡이나 010-1234-5678로 연락주시면 계좌이체로 진행할게요"></textarea>
             </div>
             <div style="display:flex;gap:8px;margin-bottom:10px;">
-              <button id="btnRunLint" class="btn btn-dark">검사</button>
-              <button id="btnCopySafe" class="btn btn-green">안전 치환 후 복사</button>
+              <button id="btnRunLint" class="btn btn-dark">위험 단어 검사하기</button>
+              <button id="btnCopySafe" class="btn btn-green">✨ 안전한 말로 바꾸고 복사</button>
             </div>
             <div id="lintOutput"></div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 5: GIG AUDIT -->
+      <!-- TAB 5: GIG PAGE SCORER -->
       <section id="view-audit" class="view">
+        <div class="feynman-box">
+          <strong>💡 이 화면은 뭐하는 곳인가요?</strong><br/>
+          크몽에 올려둔 <strong>우리 상품 소개 페이지가 몇 점짜리인지 0~100점으로 채점</strong>하고, "어디를 고치면 문의가 더 많이 들어오는지" 초보자도 바로 고칠 수 있게 알려주는 점검표예요!
+        </div>
         <div class="two-col">
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <h2 style="margin:0;">🎯 크몽 상세페이지 0~100점 진단</h2>
-              <button id="btnFillSample" class="btn btn-gray">샘플</button>
+              <h2 style="margin:0;">🎯 우리 크몽 상품 페이지 채점하기</h2>
+              <button id="btnFillSample" class="btn btn-gray">예시 채워보기</button>
             </div>
-            <div class="field"><label>서비스 제목</label><input id="gigTitle" /></div>
-            <div class="field"><label>검색 태그 (쉼표 구분)</label><input id="gigTags" /></div>
-            <div class="field"><label>상세 설명</label><textarea id="gigDesc" rows="4"></textarea></div>
+            <div class="field"><label>상품 제목 (짧고 구체적일수록 좋아요)</label><input id="gigTitle" placeholder="예: 병원·치과 네이버 플레이스 상위노출 30일 관리" /></div>
+            <div class="field"><label>검색 태그 (쉼표로 구분 · 5개 꽉 채우기!)</label><input id="gigTags" placeholder="예: 플레이스상위노출, 병원마케팅, 네이버SEO, 블로그배포, 로컬광고" /></div>
+            <div class="field"><label>상품 설명 (• 글머리 기호 3개 이상 + 마지막 문의 안내 필수)</label><textarea id="gigDesc" rows="4"></textarea></div>
             <div class="grid3">
-              <div class="field"><label>STANDARD(원)</label><input id="gigP1" type="number" /></div>
-              <div class="field"><label>DELUXE(원)</label><input id="gigP2" type="number" /></div>
-              <div class="field"><label>PREMIUM(원)</label><input id="gigP3" type="number" /></div>
+              <div class="field"><label>저렴(STANDARD) 원</label><input id="gigP1" type="number" /></div>
+              <div class="field"><label>추천(DELUXE) 원</label><input id="gigP2" type="number" /></div>
+              <div class="field"><label>고급(PREMIUM) 원</label><input id="gigP3" type="number" /></div>
             </div>
             <div class="grid3">
-              <div class="field"><label>STANDARD 범위</label><input id="gigD1" /></div>
-              <div class="field"><label>DELUXE 범위</label><input id="gigD2" /></div>
-              <div class="field"><label>PREMIUM 범위</label><input id="gigD3" /></div>
+              <div class="field"><label>저렴 제공내용</label><input id="gigD1" /></div>
+              <div class="field"><label>추천 제공내용</label><input id="gigD2" /></div>
+              <div class="field"><label>고급 제공내용</label><input id="gigD3" /></div>
             </div>
-            <div class="field"><label>FAQ (줄바꿈 구분)</label><textarea id="gigFaq" rows="3"></textarea></div>
-            <div class="field"><label>사전 준비사항</label><input id="gigReqs" /></div>
+            <div class="field"><label>자주 묻는 질문 (FAQ · 줄바꿈으로 구분)</label><textarea id="gigFaq" rows="3"></textarea></div>
+            <div class="field"><label>주문 전 고객이 준비할 것</label><input id="gigReqs" /></div>
             <div class="grid3" style="align-items:end;">
-              <div class="field"><label>이미지 장수</label><input id="gigImgCnt" type="number" value="3" min="0" /></div>
-              <div class="field"><label><input id="gigHasVideo" type="checkbox" style="width:auto;margin-right:4px;" />영상 있음</label></div>
-              <div class="field"><button id="btnRunAudit" class="btn btn-blue" style="width:100%;">0~100점 진단</button></div>
+              <div class="field"><label>포트폴리오 사진 수</label><input id="gigImgCnt" type="number" value="3" min="0" /></div>
+              <div class="field"><label><input id="gigHasVideo" type="checkbox" style="width:auto;margin-right:4px;" />소개 영상 있음</label></div>
+              <div class="field"><button id="btnRunAudit" class="btn btn-blue" style="width:100%;">0~100점 채점하기</button></div>
             </div>
           </div>
           <div class="card">
-            <h2>📋 진단 결과 & 우선 개선 항목</h2>
-            <div id="auditResult" class="muted">왼쪽 항목을 입력하고 진단을 실행해 주세요.</div>
+            <h2>📋 채점 결과 & 고칠 부분 안내</h2>
+            <div id="auditResult" class="muted">왼쪽에 상품 정보를 넣고 [0~100점 채점하기]를 누르거나 [예시 채워보기]를 눌러보세요!</div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 6: TELEGRAM ONE-WAY -->
+      <!-- TAB 6: CLOUD & TELEGRAM -->
       <section id="view-telegram" class="view">
+        <div class="feynman-box">
+          <strong>💡 이 화면은 뭐하는 곳인가요?</strong><br/>
+          ① <strong>같은 PC 크롬</strong>에서 이 페이지를 열면 크롬 확장 프로그램과 <strong>자동으로 연결</strong>돼요.<br/>
+          ② <strong>스마트폰이나 다른 PC</strong>에서도 24시간 실시간으로 같이 보려면 아래 Cloudflare 서버 주소를 연결하면 됩니다.<br/>
+          ③ 오른쪽에서 오늘 연락할 고객 요약을 <strong>텔레그램</strong>으로 바로 보낼 수도 있어요!
+        </div>
         <div class="two-col">
           <div class="card">
-            <h2>⚙️ 온라인 텔레그램 발송 설정</h2>
-            <div class="lint-ok" style="margin-bottom:10px;font-size:12px;">
-              🛡️ <strong>단방향 <code>sendMessage</code> 전용</strong> (메인 PC 봇과 충돌 0%)<br/>
-              Cloudflare 환경변수(<code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code>)를 등록해 두면 아래 칸을 비워도 자동 발송됩니다.
+            <h2>☁️ 다른 기기(스마트폰·김포PC) 실시간 연동 설정</h2>
+            <p class="muted" style="margin-top:0;line-height:1.5;">
+              Cloudflare Pages를 연결하셨다면 아래에 주소와 비밀번호(PIN)를 넣어두세요. (안 넣어도 이 PC 크롬에서는 확장 프로그램과 자동 연결됩니다!)
+            </p>
+            <div class="field"><label>Cloudflare 온라인 서버 주소 (선택)</label><input id="cfApiBase" type="url" placeholder="예: https://kmong-crm.pages.dev" /></div>
+            <div class="field"><label>접속 비밀번호 (PIN)</label><input id="cfApiPin" type="password" placeholder="Cloudflare에 설정한 PIN" /></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <button id="btnConnectCf" class="btn btn-blue">클라우드 서버 연결하기</button>
+              <button id="btnClearCf" class="btn btn-gray">연결 해제</button>
             </div>
-            <div class="field">
-              <label>Bot Token (환경변수 미설정 시 브라우저 임시 입력)</label>
-              <input id="tgToken" type="password" placeholder="비우면 Cloudflare 환경변수 사용" autocomplete="off" />
-            </div>
-            <div class="field">
-              <label>Chat ID (예: 8285810002)</label>
-              <input id="tgChatId" type="text" placeholder="예: 8285810002" />
-            </div>
-            <button id="btnTgSaveLocal" class="btn btn-blue">이 기기에 기억하기</button>
+            <div id="cfConnStatus" class="muted"></div>
+            <hr style="border:none;border-top:1px solid #e2e8f0;margin:14px 0;" />
+            <h2>⚙️ 텔레그램 단방향 발송 설정</h2>
+            <div class="field"><label>텔레그램 Bot Token (이 브라우저에만 저장됨)</label><input id="tgToken" type="password" placeholder="예: 123456789:AAH..." autocomplete="off" /></div>
+            <div class="field"><label>받을 Chat ID (예: 8285810002)</label><input id="tgChatId" type="text" placeholder="예: 8285810002" /></div>
+            <button id="btnTgSaveLocal" class="btn btn-dark">이 기기에 텔레그램 설정 저장</button>
             <div id="tgEnvHint" class="muted" style="margin-top:8px;"></div>
           </div>
           <div class="card">
-            <h2>📤 핫리드 · 경보 브리핑 발송</h2>
+            <h2>📤 오늘의 고객 요약 텔레그램 보내기</h2>
             <div class="field">
-              <label>범위</label>
+              <label>어떤 내용을 보낼까요?</label>
               <select id="tgScope">
-                <option value="all">📊 통합 브리핑 (48h경보 + 납품직후 업셀 + HOT)</option>
-                <option value="urgent">🚨 48h 초과 · 답변 시급만</option>
-                <option value="upsell">💎 납품직후 업셀만</option>
+                <option value="all">📊 전체 요약 (빨리 연락할 고객 + 단골 추가제안 + 1~3일 골든타임)</option>
+                <option value="urgent">🚨 지금 빨리 연락해야 할 고객만</option>
+                <option value="upsell">🎁 작업 방금 끝난 단골만</option>
               </select>
             </div>
-            <div class="field"><textarea id="tgPreview" rows="11" style="font-size:12px;"></textarea></div>
+            <div class="field"><textarea id="tgPreview" rows="12" style="font-size:12px;"></textarea></div>
             <div style="display:flex;gap:8px;">
-              <button id="btnTgRefresh" class="btn btn-gray">새로고침</button>
-              <button id="btnTgSendNow" class="btn btn-green" style="flex:1;">📨 텔레그램 전송</button>
+              <button id="btnTgRefresh" class="btn btn-gray">내용 새로고침</button>
+              <button id="btnTgSendNow" class="btn btn-green" style="flex:1;">📨 지금 텔레그램으로 보내기</button>
             </div>
             <div id="tgSendStatus" class="muted" style="margin-top:8px;"></div>
           </div>
@@ -389,7 +429,7 @@
 
   <div id="toast" class="toast"></div>
 
-  <script src="/engine.js"></script>
-  <script src="/web_app.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./web_app.js"></script>
 </body>
 </html>

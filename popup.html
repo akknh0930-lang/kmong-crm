@@ -2,54 +2,55 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <title>크몽 간편 영업 CRM</title>
+  <title>크몽 간편 영업 도우미</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <div class="wrap">
     <header class="header">
-      <h1>크몽 간편 영업 CRM <span class="ver">v2.4.0</span></h1>
+      <h1>크몽 간편 영업 도우미 <span class="ver">v3.0.0</span></h1>
       <p id="statusLine">크몽 메시지함 연결 확인 중...</p>
     </header>
 
     <button id="btnOpenInbox" class="btn btn-yellow hidden">크몽 메시지함 열기</button>
 
     <div class="kpi-strip" id="kpiStrip">
-      <div class="kpi-mini"><span class="k-lbl">🚨 48h경보</span><strong id="kOverdue">0</strong></div>
-      <div class="kpi-mini"><span class="k-lbl">💎 업셀골든</span><strong id="kUpsell">0</strong></div>
-      <div class="kpi-mini"><span class="k-lbl">🏆 수주율</span><strong id="kWin">0%</strong></div>
+      <div class="kpi-mini" title="답장이 늦어지고 있거나 놓친 고객 수"><span class="k-lbl">🚨 빨리 연락!</span><strong id="kOverdue">0</strong></div>
+      <div class="kpi-mini" title="방금 작업이 끝나서 추가 작업 제안하기 딱 좋은 단골 수"><span class="k-lbl">🎁 추가제안</span><strong id="kUpsell">0</strong></div>
+      <div class="kpi-mini" title="연락한 고객 중 실제 결제로 이어진 비율"><span class="k-lbl">🎉 결제성공률</span><strong id="kWin">0%</strong></div>
     </div>
 
     <div class="card">
-      <button id="btnAuto" class="btn btn-primary" disabled>🔄 끝까지 안전 자동 수집 (20명→90초 휴식)</button>
+      <div class="summary" style="font-size:11.5px;color:#334155;">1단계: 크몽 고객 목록 모으기</div>
+      <button id="btnAuto" class="btn btn-primary" disabled>🔄 끝까지 자동 모으기 (20명→90초 쉬고 계속)</button>
       <div class="tool-grid" style="grid-template-columns:1fr 1fr;">
-        <button id="btnHot" class="mini-btn" disabled>⚡ 빠른 최신화 (25)</button>
-        <button id="btnFull" class="mini-btn" disabled>🛡️ 1회 20명 수집</button>
+        <button id="btnHot" class="mini-btn" disabled>⚡ 최근 25명만 빠르게</button>
+        <button id="btnFull" class="mini-btn" disabled>🛡️ 20명씩만 모으기</button>
       </div>
-      <button id="btnSidebar" class="btn btn-soft" disabled>💼 채팅창 CRM 사이드바 열기</button>
-      <button id="btnStop" class="btn btn-danger hidden">중지 (진행분 자동 저장)</button>
+      <button id="btnSidebar" class="btn btn-soft" disabled>💬 크몽 채팅창 옆 도우미 열기</button>
+      <button id="btnStop" class="btn btn-danger hidden">멈추기 (지금까지 모은 건 자동 저장돼요)</button>
 
       <div class="bar-bg"><div id="bar" class="bar-fill"></div></div>
-      <div id="msg" class="msg">대기 중 · 클라우드 자동동기화 · 403 즉시중단</div>
+      <div id="msg" class="msg">준비 완료 · 크몽 차단을 막기 위해 천천히 안전하게 모아요</div>
     </div>
 
     <div class="card">
-      <div class="summary" id="summaryText">저장된 고객 0명</div>
+      <div class="summary" id="summaryText">아직 모아둔 고객이 없어요. 위 파란 버튼을 눌러 시작하세요!</div>
+      <button id="btnOnlineDash" class="btn btn-green">🌐 온라인 어드민 열기 (추천 · 쉬운 설명 포함)</button>
       <div class="tool-grid" style="grid-template-columns:1fr 1fr;">
-        <button id="btnDashboard" class="btn btn-green" style="padding:8px 6px;">📋 로컬 대시보드</button>
-        <button id="btnOnlineDash" class="btn btn-dark" style="padding:8px 6px;">🌐 온라인 대시보드</button>
+        <button id="btnDashboard" class="mini-btn">📋 내 PC 어드민</button>
+        <button id="btnViral" class="mini-btn">📈 실제 매출표</button>
       </div>
-      <button id="btnViral" class="btn btn-primary">📈 실측 바이럴 감사 · 김포 PC 동기화</button>
-      <button id="btnTgSend" class="btn btn-soft">📨 텔레그램 핫리드 리포트 전송</button>
+      <button id="btnTgSend" class="btn btn-soft">📨 텔레그램으로 오늘 요약 보내기</button>
       <div class="tool-grid">
-        <button id="btnAnalytics" class="mini-btn">📊 수주율</button>
-        <button id="btnTools" class="mini-btn">💰 견적·린터</button>
-        <button id="btnAudit" class="mini-btn">🎯 상세진단</button>
+        <button id="btnAnalytics" class="mini-btn">📊 내 성적표</button>
+        <button id="btnTools" class="mini-btn">💰 견적·금지어</button>
+        <button id="btnAudit" class="mini-btn">🎯 상품점수</button>
       </div>
       <div class="sub-links">
-        <button id="btnCsv" class="link" disabled>CSV 저장</button>
-        <button id="btnTxt" class="link" disabled>텍스트(.txt) 저장</button>
-        <button id="btnClear" class="link muted">초기화</button>
+        <button id="btnCsv" class="link" disabled>엑셀(CSV) 저장</button>
+        <button id="btnTxt" class="link" disabled>메모장(.txt) 저장</button>
+        <button id="btnClear" class="link muted">처음부터 다시</button>
       </div>
     </div>
   </div>

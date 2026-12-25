@@ -5,6 +5,8 @@ const $ = (id) => document.getElementById(id);
 let activeTabId = null;
 let savedItems = [];
 
+const DEFAULT_ONLINE_ADMIN_URL = 'https://akknh0930-lang.github.io/kmong-crm/';
+
 function renderSummary(items, savedAt) {
   savedItems = Array.isArray(items) ? items : [];
   const actionable = savedItems.filter((it) => it.analysis && it.analysis.priority_grade !== 'SKIP');
@@ -22,8 +24,8 @@ function renderSummary(items, savedAt) {
   }
 
   $('summaryText').textContent = savedItems.length
-    ? `총 ${actionable.length}명 (S급 ${sCnt} · A급 ${aCnt} · 기존 ${exCnt} · 대행사 ${agCnt})` + (savedAt ? `\n최근 갱신: ${savedAt}` : '')
-    : '아직 수집된 고객이 없습니다.';
+    ? `모아둔 고객 ${actionable.length}명 (⭐1순위 ${sCnt} · 👍2순위 ${aCnt} · 🤝단골 ${exCnt} · 🏢대행사 ${agCnt})` + (savedAt ? `\n최근 정리: ${savedAt}` : '')
+    : '아직 모아둔 고객이 없어요. 위 파란 버튼을 눌러 시작하세요!';
 
   const empty = actionable.length === 0;
   $('btnCsv').disabled = empty;
@@ -34,7 +36,7 @@ function renderProgress(p) {
   if (!p) return;
   const pct = p.total > 0 ? Math.min(100, Math.round((p.step / p.total) * 100)) : 0;
   $('bar').style.width = `${p.running ? Math.max(pct, 8) : (savedItems.length ? 100 : pct)}%`;
-  $('msg').textContent = p.message || '대기 중';
+  $('msg').textContent = p.message || '준비 완료';
   $('msg').className = p.rateLimited ? 'msg warn' : 'msg';
   $('btnAuto').disabled = Boolean(p.running);
   $('btnHot').disabled = Boolean(p.running);
@@ -70,7 +72,7 @@ async function init() {
   }
 
   if (!tab || !tab.id) {
-    $('statusLine').textContent = '크몽 메시지함 탭을 먼저 열어주세요';
+    $('statusLine').textContent = '먼저 아래 노란 버튼으로 크몽 메시지함을 열어주세요';
     $('statusLine').className = 'warn';
     $('btnOpenInbox').classList.remove('hidden');
     return;
@@ -79,12 +81,12 @@ async function init() {
   activeTabId = tab.id;
   const ok = await ensureReady(activeTabId);
   if (!ok) {
-    $('statusLine').textContent = '메시지함 탭에서 F5 한 번만 눌러주세요';
+    $('statusLine').textContent = '크몽 메시지함 화면에서 F5(새로고침)를 한 번 눌러주세요';
     $('statusLine').className = 'warn';
     return;
   }
 
-  $('statusLine').textContent = '크몽 메시지함 연결됨 · 바로 실행 가능';
+  $('statusLine').textContent = '크몽 연결 완료! 파란 버튼을 눌러 바로 시작하세요';
   $('statusLine').className = 'ok';
   $('btnAuto').disabled = false;
   $('btnHot').disabled = false;
@@ -149,12 +151,9 @@ $('btnDashboard').addEventListener('click', () => openDash('#queue'));
 $('btnOnlineDash').addEventListener('click', async () => {
   const st = await chrome.storage.local.get('kmong_cloud_sync');
   const cfg = st && st.kmong_cloud_sync;
-  if (cfg && cfg.url) {
-    chrome.tabs.create({ url: cfg.url });
-    window.close();
-  } else {
-    openDash('#telegram');
-  }
+  const targetUrl = (cfg && cfg.url) ? cfg.url : DEFAULT_ONLINE_ADMIN_URL;
+  chrome.tabs.create({ url: targetUrl });
+  window.close();
 });
 $('btnViral').addEventListener('click', () => openDash('#viral'));
 $('btnTgSend').addEventListener('click', async () => {

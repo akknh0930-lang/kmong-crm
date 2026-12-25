@@ -108,42 +108,46 @@ function renderQueue() {
 
   filtered.forEach((it, idx) => {
     const a = it.analysis || {};
+    const exp = E() && E().explainLeadSimply ? E().explainLeadSimply(it) : null;
+    const statusLabels = (E() && E().STATUS_LABELS) || {};
     const tr = document.createElement('tr');
     if (it.outreach_status && it.outreach_status !== '미발송') tr.className = 'sent';
 
-    const opts = STATUSES.map((st) => `<option value="${st}" ${it.outreach_status === st ? 'selected' : ''}>${st}</option>`).join('');
-    const greenHtml = (a.green_flags || []).map((g) => `<span class="flag-g">🟢 ${escHtml(g)}</span>`).join('');
-    const redHtml = (a.red_flags || []).map((r) => `<span class="flag-r">🔴 ${escHtml(r)}</span>`).join('');
+    const opts = STATUSES.map((st) => `<option value="${st}" ${it.outreach_status === st ? 'selected' : ''}>${escHtml(statusLabels[st] || st)}</option>`).join('');
+    const greenHtml = (exp ? exp.simpleGreens : (a.green_flags || [])).map((g) => `<span class="flag-g">${escHtml(g)}</span>`).join('');
+    const redHtml = (exp ? exp.simpleReds : (a.red_flags || [])).map((r) => `<span class="flag-r">${escHtml(r)}</span>`).join('');
     const stageText = it.manual_stage || a.stage || '-';
 
     tr.innerHTML = `
       <td>${idx + 1}</td>
       <td>
-        <span class="pill g-${escHtml(a.priority_grade)}">${escHtml(a.priority_grade)}급</span>
-        <span class="pill score-pill">${a.lead_score != null ? a.lead_score : '-'}점</span><br/>
-        <span class="pill ${slaClass(a.sla_band, a.is_overdue_48h)}">${escHtml(a.sla_label || '일반')}</span>
+        <span class="pill g-${escHtml(a.priority_grade)}">${escHtml(exp ? exp.simpleGrade : `${a.priority_grade}급`)}</span><br/>
+        <span class="pill ${slaClass(a.sla_band, a.is_overdue_48h)}">${escHtml(exp ? exp.simpleSla : (a.sla_label || '일반'))}</span>
+        <span class="pill score-pill">${a.lead_score != null ? a.lead_score : '-'}점</span>
       </td>
       <td>
-        <span class="pill seg">${escHtml(a.customer_type)}</span><br/>
-        <span class="muted">${escHtml(stageText)}</span>
+        <span class="pill seg">${escHtml(exp ? exp.simpleType : a.customer_type)}</span><br/>
+        <span class="muted">현재: ${escHtml(stageText)}</span>
       </td>
       <td>
         <strong>${escHtml(it.nickname || it.inbox_group_id)}</strong><br/>
-        <span class="muted">${escHtml(a.industry || '-')}</span>
-        <input class="memo-in" type="text" placeholder="메모 입력..." value="${escHtml(it.memo || '')}" />
+        <span class="muted">업종: ${escHtml(a.industry || '미분류')}</span>
+        <input class="memo-in" type="text" placeholder="메모 적기 (자동저장)..." value="${escHtml(it.memo || '')}" />
       </td>
       <td>
         <div>${greenHtml}${redHtml}</div>
-        <div style="margin-top:4px;">${escHtml(a.mentioned_keywords_or_urls || '-')}</div>
-        <div class="muted">예산: ${escHtml(a.estimated_budget || '미언급')} · 메시지 ${a.msg_count || 0}건</div>
+        <div style="margin-top:4px;">관심: ${escHtml(a.mentioned_keywords_or_urls || '대화 참고')}</div>
+        <div class="muted">예산: ${escHtml(a.estimated_budget || '아직 안 물어봄')}</div>
       </td>
       <td>
-        <div class="muted" style="margin-bottom:4px;">${escHtml(a.action_strategy || '')}</div>
+        <div style="font-size:11.5px;color:#1e3a8a;background:#eff6ff;padding:5px 7px;border-radius:6px;margin-bottom:5px;line-height:1.45;">
+          <strong>💡 왜 먼저 연락할까요?</strong> ${escHtml(exp ? exp.whyNow : (a.action_strategy || ''))}
+        </div>
         <pre class="script">${escHtml(a.custom_script || '')}</pre>
-        <button class="copy-btn">멘트 복사</button>
+        <button class="copy-btn">📋 멘트 복사</button>
       </td>
       <td>
-        <a class="open-btn" href="${escHtml(it.inbox_url || '#')}" target="_blank" rel="noopener">대화 열기</a>
+        <a class="open-btn" href="${escHtml(it.inbox_url || '#')}" target="_blank" rel="noopener">채팅 열기</a>
         <div class="muted" style="margin-top:4px;">${escHtml(it.last_msg_at || '')}</div>
       </td>
       <td><select class="status-sel">${opts}</select></td>

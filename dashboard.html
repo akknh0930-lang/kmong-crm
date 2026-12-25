@@ -82,54 +82,60 @@
 <body>
   <div class="top">
     <div class="top-row">
-      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.4.0</span></h1>
+      <h1>🧑‍🏫 크몽 영업 도우미 어드민 <span class="ver">v3.0.0</span></h1>
       <div>
-        <button id="btnCsv" class="btn btn-blue">CSV 저장</button>
-        <button id="btnTxt" class="btn btn-gray">텍스트(.txt) 저장</button>
-        <button id="btnJson" class="btn btn-gray">JSON 백업</button>
+        <button id="btnCsv" class="btn btn-blue">엑셀(CSV) 저장</button>
+        <button id="btnTxt" class="btn btn-gray">메모장(.txt) 저장</button>
+        <button id="btnJson" class="btn btn-gray">백업(JSON)</button>
       </div>
     </div>
     <div id="meta" class="meta">불러오는 중...</div>
     <div class="nav-tabs">
-      <button class="nav-tab active" data-view="queue">📋 영업 큐 · SLA 트리아지</button>
-      <button class="nav-tab" data-view="viral">📈 실측 바이럴 감사 · 김포 동기화</button>
-      <button class="nav-tab" data-view="analytics">📊 전환율 · 수주율 분석</button>
-      <button class="nav-tab" data-view="tools">💰 3단 견적기 · 정책 린터</button>
-      <button class="nav-tab" data-view="audit">🎯 상세페이지 0~100점 진단</button>
-      <button class="nav-tab" data-view="telegram">☁️ 클라우드 · 텔레그램</button>
+      <button class="nav-tab active" data-view="queue">📋 오늘 연락할 고객</button>
+      <button class="nav-tab" data-view="viral">📈 실제 매출 계산표</button>
+      <button class="nav-tab" data-view="analytics">📊 내 영업 성적표</button>
+      <button class="nav-tab" data-view="tools">💰 견적 계산기 · 금지어 검사</button>
+      <button class="nav-tab" data-view="audit">🎯 내 상품 점수 매기기</button>
+      <button class="nav-tab" data-view="telegram">☁️ 온라인 연결 · 텔레그램</button>
     </div>
   </div>
 
   <div class="wrap">
     <!-- TAB 1: OUTREACH QUEUE -->
     <section id="view-queue" class="view active">
+      <div class="lint-ok" style="margin-bottom:12px;font-size:12.5px;background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a;">
+        🧑‍🏫 <strong>신입 사원 3단계 따라하기 (마케팅 용어 몰라도 바로 할 수 있어요!)</strong><br/>
+        <strong>1단계:</strong> 맨 위 빨간/노란 고객부터 <strong>[멘트 복사]</strong> 클릭 →
+        <strong>2단계:</strong> 노란 <strong>[채팅 열기]</strong> 눌러 크몽 채팅창에 붙여넣고 전송 →
+        <strong>3단계:</strong> 오른쪽 상태를 <strong>[📤 멘트 보냄]</strong>으로 바꾸기 끝! (답장 오면 [💬 답장 옴!], 결제하면 [🎉 결제 성공!])
+      </div>
       <div class="toolbar">
         <div class="tabs" id="filterTabs">
-          <button class="tab active" data-filter="ALL">전체</button>
-          <button class="tab alert" data-filter="URGENT">🚨 48h초과 · 응답시급</button>
-          <button class="tab" data-filter="UPSELL_GOLD">💎 납품직후 업셀</button>
-          <button class="tab" data-filter="HOT">🔥 HOT (1~3일)</button>
-          <button class="tab" data-filter="WARM">🌤️ WARM (4~14일)</button>
-          <button class="tab" data-filter="COLD">❄️ COLD (15일+)</button>
-          <button class="tab" data-filter="S">S급</button>
-          <button class="tab" data-filter="기존거래처">기존거래처</button>
-          <button class="tab" data-filter="대행사">대행사</button>
-          <button class="tab" data-filter="UNSENT">미발송만</button>
+          <button class="tab active" data-filter="ALL">전체 보기</button>
+          <button class="tab alert" data-filter="URGENT">🚨 지금 빨리 연락!</button>
+          <button class="tab" data-filter="UPSELL_GOLD">🎁 작업 끝난 단골 (추가제안)</button>
+          <button class="tab" data-filter="HOT">🔥 견적 후 1~3일 (골든타임)</button>
+          <button class="tab" data-filter="WARM">🌤️ 4~14일 조용함</button>
+          <button class="tab" data-filter="COLD">❄️ 보름 넘게 조용함</button>
+          <button class="tab" data-filter="S">⭐ 1순위만</button>
+          <button class="tab" data-filter="기존거래처">🤝 단골만</button>
+          <button class="tab" data-filter="대행사">🏢 대행사만</button>
+          <button class="tab" data-filter="UNSENT">⏳ 아직 안 보낸 고객</button>
         </div>
-        <input id="searchBox" class="search" type="search" placeholder="닉네임·업종·키워드·메모 검색..." />
+        <input id="searchBox" class="search" type="search" placeholder="고객 이름·업종·메모 검색..." />
       </div>
 
       <table>
         <thead>
           <tr>
-            <th style="width:40px;">#</th>
-            <th style="width:115px;">등급 · SLA · 점수</th>
-            <th style="width:120px;">세그먼트 · 단계</th>
-            <th style="width:160px;">고객 · 업종 · 메모</th>
-            <th style="width:190px;">그린/레드 플래그 · 맥락</th>
-            <th>맞춤 영업 멘트 (복붙)</th>
-            <th style="width:92px;">대화 열기</th>
-            <th style="width:98px;">발송상태</th>
+            <th style="width:38px;">#</th>
+            <th style="width:135px;">우선순위 · 지금 상태</th>
+            <th style="width:130px;">어떤 고객인가요?</th>
+            <th style="width:165px;">고객 이름 · 업종 · 메모</th>
+            <th style="width:205px;">체크 포인트 (좋은점/주의점)</th>
+            <th>이 멘트 그대로 보내세요! (복붙)</th>
+            <th style="width:92px;">채팅 열기</th>
+            <th style="width:128px;">연락 결과 체크</th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>

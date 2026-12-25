@@ -1,10 +1,16 @@
 (() => {
   const PIN_STORE_KEY = 'kmong_online_pin';
+  const LOCAL_DB_KEY = 'kmong_online_local_db';
+  const CF_EXTERNAL_KEY = 'kmong_online_cf_external';
   const TG_LOCAL_KEY = 'kmong_online_tg_local';
   const STATUSES = ['미발송', '발송완료', '회신', '전환', '제외'];
   const E = () => window.KmongSimpleEngine;
 
+  // Modes: 'cloud' (Cloudflare KV API) | 'ext' (Chrome Extension bridge) | 'local' (Browser localStorage / JSON upload)
+  let syncMode = 'local';
+  let apiBase = ''; // '' means same-origin Cloudflare Pages Functions
   let activePin = '';
+  let extBridgeReady = false;
   let allItems = [];
   let savedAt = '';
   let currentFilter = 'ALL';
@@ -22,20 +28,81 @@
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove('show'), 2200);
+    el._t = setTimeout(() => el.classList.remove('show'), 2400);
   }
+
+  function updateModeBadge() {
+    const b = $('modeBadge');
+    if (syncMode === 'cloud') {
+      b.textContent = `☁️ 클라우드 실시간 연결됨 (${allItems.length}명)`;
+      b.style.background = '#064e3b';
+      b.style.color = '#86efac';
+      $('btnLock').classList.remove('hidden');
+    } else if (syncMode === 'ext') {
+      b.textContent = `🧩 크롬 확장 자동 연결됨 (${allItems.length}명)`;
+      b.style.background = '#1e3a8a';
+      b.style.color = '#bfdbfe';
+      $('btnLock').classList.add('hidden');
+    } else {
+      b.textContent = `🌐 온라인 어드민 (${allItems.length}명 · 브라우저 저장)`;
+      b.style.background = '#334155';
+      b.style.color = '#e2e8f0';
+      $('btnLock').classList.add('hidden');
+    }
+  }
+
+  // Extension bridge RPC helper (talks to web_bridge.js on GitHub Pages / Cloudflare Pages)
+  const pendingExtReqs = new Map();
+  let reqSeq = 1;
+
+  function callExtBridge(action, payload = null, timeoutMs = 1500) {
+    return new Promise((resolve, reject) => {
+      const reqId = `req_${reqSeq++}_${Date.now()}`;
+      const timer = setTimeout(() => {
+        pendingExtReqs.delete(reqId);
+        reject(new Error('bridge_timeout'));
+      }, timeoutMs);
+      pendingExtReqs.set(reqId, (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      });
+      window.postMessage({ __kmongWebReq: true, reqId, action, payload }, '*');
+    });
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window || !event.data) return;
+    if (event.data.__kmongWebRes && event.data.reqId && pendingExtReqs.has(event.data.reqId)) {
+      const cb = pendingExtReqs.get(event.data.reqId);
+      pendingExtReqs.delete(event.data.reqId);
+      cb(event.data);
+      return;
+    }
+    if (event.data.__kmongExtBridgeReady && !extBridgeReady) {
+      extBridgeReady = true;
+      if (syncMode !== 'cloud') {
+        loadFromExtBridge(false);
+      }
+      return;
+    }
+    if (event.data.__kmongExtDbUpdated && syncMode === 'ext' && event.data.db) {
+      allItems = Array.isArray(event.data.db.items) ? event.data.db.items : [];
+      savedAt = event.data.db.savedAt || '';
+      renderAll();
+    }
+  });
 
   async function apiFetch(path, options = {}) {
     const headers = { ...(options.headers || {}) };
     if (activePin) headers['X-CRM-Pin'] = activePin;
     if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-    const resp = await fetch(path, { ...options, headers });
+    const fullUrl = `${apiBase}${path}`;
+    const resp = await fetch(fullUrl, { ...options, headers });
     let data = null;
     try { data = await resp.json(); } catch (_) {}
     if (!resp.ok) {
       const err = new Error((data && data.error) || `HTTP ${resp.status}`);
       err.status = resp.status;
-      err.code = data && data.code;
       throw err;
     }
     return data;
@@ -84,29 +151,81 @@
     return 'sla-cold';
   }
 
-  async function loadCloudDb(showMsg = false) {
-    const data = await apiFetch('/api/db', { method: 'GET' });
-    allItems = Array.isArray(data.items) ? data.items : [];
-    savedAt = data.savedAt || '';
-    $('cloudBadge').textContent = `☁️ Cloudflare KV (${allItems.length}방)`;
+  function renderAll() {
+    updateModeBadge();
     renderQueue();
     renderViralAudit();
     renderAnalytics();
     refreshTelegramPreview();
-    if (showMsg) toast(`최신 DB 불러옴 (${allItems.length}방)`);
   }
 
-  async function saveSingleItem(it) {
+  async function loadCloudDb(showMsg = false) {
+    const data = await apiFetch('/api/db', { method: 'GET' });
+    allItems = Array.isArray(data.items) ? data.items : [];
+    savedAt = data.savedAt || '';
+    syncMode = 'cloud';
+    renderAll();
+    if (showMsg) toast(`클라우드에서 최신 고객 ${allItems.length}명을 불러왔어요!`);
+  }
+
+  async function loadFromExtBridge(showMsg = false) {
     try {
-      const res = await apiFetch('/api/db', {
-        method: 'POST',
-        body: JSON.stringify({ action: 'update_item', item: it }),
-      });
-      savedAt = res.savedAt || savedAt;
-      toast('클라우드에 저장됨 ✓');
-    } catch (err) {
-      toast(`저장 실패: ${err.message}`);
+      const res = await callExtBridge('GET_DB', null, 1200);
+      if (res && res.ok && res.db) {
+        extBridgeReady = true;
+        syncMode = 'ext';
+        allItems = Array.isArray(res.db.items) ? res.db.items : [];
+        savedAt = res.db.savedAt || '';
+        renderAll();
+        if (showMsg) toast(`크롬 확장 프로그램에서 ${allItems.length}명을 가져왔어요!`);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function loadLocalDb() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_DB_KEY) || 'null');
+      if (saved && Array.isArray(saved.items)) {
+        allItems = saved.items;
+        savedAt = saved.savedAt || '';
+      }
+    } catch (_) {}
+    renderAll();
+  }
+
+  async function persistAllOrItem(changedItem = null) {
+    savedAt = new Date().toLocaleString('ko-KR');
+    if (syncMode === 'cloud') {
+      try {
+        if (changedItem) {
+          const res = await apiFetch('/api/db', { method: 'POST', body: JSON.stringify({ action: 'update_item', item: changedItem }) });
+          savedAt = res.savedAt || savedAt;
+        } else {
+          const res = await apiFetch('/api/sync', { method: 'POST', body: JSON.stringify({ items: allItems, mode: 'merge', source: 'web' }) });
+          allItems = res.items || allItems;
+          savedAt = res.savedAt || savedAt;
+        }
+        toast('클라우드에 자동 저장됐어요 ✓');
+      } catch (err) {
+        toast(`저장 오류: ${err.message}`);
+      }
+      return;
     }
+
+    if (syncMode === 'ext' && extBridgeReady) {
+      try {
+        await callExtBridge('SET_DB', { savedAt, items: allItems }, 1500);
+        toast('크롬 확장 프로그램에 자동 저장됐어요 ✓');
+        return;
+      } catch (_) {}
+    }
+
+    try {
+      localStorage.setItem(LOCAL_DB_KEY, JSON.stringify({ savedAt, count: allItems.length, items: allItems }));
+      toast('이 브라우저에 저장됐어요 ✓');
+    } catch (_) {}
   }
 
   function renderQueue() {
@@ -136,48 +255,63 @@
     });
 
     const f = E() ? E().computeWinRates(allItems).funnel : { overdue48h: 0, upsellGold: 0, won: 0, winRate: 0 };
-    $('meta').textContent = `표시 ${filtered.length}명 / 영업대상 ${actionable.length}명 · 🚨 48h경보 ${f.overdue48h}명 · 💎 업셀골든 ${f.upsellGold}명 · 전환 ${f.won}건 (${f.winRate}%) · 동기화: ${savedAt || '아직 없음'}`;
+    $('meta').textContent = `지금 보이는 고객 ${filtered.length}명 / 전체 ${actionable.length}명 · 🚨 빨리 연락 ${f.overdue48h}명 · 🎁 단골 추가제안 ${f.upsellGold}명 · 🎉 결제 성공 ${f.won}건 (${f.winRate}%) · 최근 정리: ${savedAt || '아직 없음'}`;
 
     const tbody = $('tbody');
     tbody.innerHTML = '';
     if (!filtered.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="muted" style="padding:24px;text-align:center;">표시할 고객이 없습니다. 크롬 확장 프로그램에서 클라우드 동기화를 켜거나 상단 [📥 JSON 올리기]로 백업 파일을 올려주세요.</td></tr>';
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="8" style="padding:28px;text-align:center;line-height:1.8;">
+            <div style="font-size:14px;font-weight:800;color:#0f172a;margin-bottom:6px;">아직 불러온 고객이 없어요!</div>
+            <div class="muted">
+              • 처음 사용하신다면 오른쪽 위 노란 <strong>[🎯 10초 연습 데이터]</strong> 버튼을 눌러 먼저 연습해 보세요!<br/>
+              • 실제 크몽 고객을 보시려면 크롬 확장 프로그램에서 <strong>[🔄 끝까지 자동 모으기]</strong>를 실행하거나, <strong>[📥 백업(JSON) 불러오기]</strong>를 눌러주세요.
+            </div>
+          </td>
+        </tr>
+      `;
       return;
     }
 
+    const statusLabels = (E() && E().STATUS_LABELS) || {};
     filtered.forEach((it, idx) => {
       const a = it.analysis || {};
+      const exp = E() && E().explainLeadSimply ? E().explainLeadSimply(it) : null;
       const tr = document.createElement('tr');
       if (it.outreach_status && it.outreach_status !== '미발송') tr.className = 'sent';
-      const opts = STATUSES.map((st) => `<option value="${st}" ${it.outreach_status === st ? 'selected' : ''}>${st}</option>`).join('');
-      const greenHtml = (a.green_flags || []).map((g) => `<span class="flag-g">🟢 ${escHtml(g)}</span>`).join('');
-      const redHtml = (a.red_flags || []).map((r) => `<span class="flag-r">🔴 ${escHtml(r)}</span>`).join('');
+      const opts = STATUSES.map((st) => `<option value="${st}" ${it.outreach_status === st ? 'selected' : ''}>${escHtml(statusLabels[st] || st)}</option>`).join('');
+      const greenHtml = (exp ? exp.simpleGreens : (a.green_flags || [])).map((g) => `<span class="flag-g">${escHtml(g)}</span>`).join('');
+      const redHtml = (exp ? exp.simpleReds : (a.red_flags || [])).map((r) => `<span class="flag-r">${escHtml(r)}</span>`).join('');
 
       tr.innerHTML = `
         <td>${idx + 1}</td>
         <td>
-          <span class="pill g-${escHtml(a.priority_grade)}">${escHtml(a.priority_grade)}급</span>
-          <span class="pill score-pill">${a.lead_score != null ? a.lead_score : '-'}점</span><br/>
-          <span class="pill ${slaClass(a.sla_band, a.is_overdue_48h)}">${escHtml(a.sla_label || '일반')}</span>
+          <span class="pill g-${escHtml(a.priority_grade)}">${escHtml(exp ? exp.simpleGrade : `${a.priority_grade}급`)}</span><br/>
+          <span class="pill ${slaClass(a.sla_band, a.is_overdue_48h)}">${escHtml(exp ? exp.simpleSla : (a.sla_label || '일반'))}</span>
+          <span class="pill score-pill">${a.lead_score != null ? a.lead_score : '-'}점</span>
         </td>
-        <td><span class="pill seg">${escHtml(a.customer_type)}</span><br/><span class="muted">${escHtml(it.manual_stage || a.stage || '-')}</span></td>
+        <td>
+          <span class="pill seg">${escHtml(exp ? exp.simpleType : a.customer_type)}</span><br/>
+          <span class="muted">단계: ${escHtml(it.manual_stage || a.stage || '-')}</span>
+        </td>
         <td>
           <strong>${escHtml(it.nickname || it.inbox_group_id)}</strong><br/>
-          <span class="muted">${escHtml(a.industry || '-')}</span>
-          <input class="memo-in" type="text" placeholder="메모 입력..." value="${escHtml(it.memo || '')}" />
+          <span class="muted">업종: ${escHtml(a.industry || '미분류')}</span>
+          <input class="memo-in" type="text" placeholder="메모 적기 (자동저장)..." value="${escHtml(it.memo || '')}" />
         </td>
         <td>
           <div>${greenHtml}${redHtml}</div>
-          <div style="margin-top:4px;">${escHtml(a.mentioned_keywords_or_urls || '-')}</div>
-          <div class="muted">예산: ${escHtml(a.estimated_budget || '미언급')}</div>
+          <div style="margin-top:4px;">관심: ${escHtml(a.mentioned_keywords_or_urls || '대화 참고')}</div>
+          <div class="muted">예산: ${escHtml(a.estimated_budget || '아직 안 물어봄')}</div>
         </td>
         <td>
-          <div class="muted" style="margin-bottom:4px;">${escHtml(a.action_strategy || '')}</div>
+          <div class="why-tip"><strong>💡 왜 먼저 연락할까요?</strong> ${escHtml(exp ? exp.whyNow : (a.action_strategy || ''))}</div>
           <pre class="script">${escHtml(a.custom_script || '')}</pre>
-          <button class="copy-btn">멘트 복사</button>
+          <button class="copy-btn">📋 멘트 복사</button>
         </td>
         <td>
-          <a class="open-btn" href="${escHtml(it.inbox_url || '#')}" target="_blank" rel="noopener">대화 열기</a>
+          <a class="open-btn" href="${escHtml(it.inbox_url || '#')}" target="_blank" rel="noopener">채팅 열기</a>
           <div class="muted" style="margin-top:4px;">${escHtml(it.last_msg_at || '')}</div>
         </td>
         <td><select class="status-sel">${opts}</select></td>
@@ -185,8 +319,8 @@
 
       tr.querySelector('.copy-btn').addEventListener('click', (e) => {
         navigator.clipboard.writeText(a.custom_script || '').then(() => {
-          e.currentTarget.textContent = '복사됨!';
-          setTimeout(() => { e.currentTarget.textContent = '멘트 복사'; }, 1000);
+          e.currentTarget.textContent = '복사 완료! 크몽에 붙여넣으세요';
+          setTimeout(() => { e.currentTarget.textContent = '📋 멘트 복사'; }, 1500);
         });
       });
 
@@ -199,9 +333,8 @@
           });
           a.sla_band = sla.band; a.sla_label = sla.label; a.is_overdue_48h = sla.is_overdue_48h;
         }
-        await saveSingleItem(it);
-        renderQueue();
-        renderAnalytics();
+        await persistAllOrItem(it);
+        renderAll();
       });
 
       let mt = null;
@@ -209,8 +342,8 @@
         clearTimeout(mt);
         mt = setTimeout(async () => {
           it.memo = e.target.value;
-          await saveSingleItem(it);
-        }, 600);
+          await persistAllOrItem(it);
+        }, 500);
       });
 
       tbody.appendChild(tr);
@@ -227,39 +360,45 @@
     const s = audit.summary;
 
     $('viralKpiGrid').innerHTML = `
-      <div class="kpi"><div class="kpi-lbl">📦 실측 수집 대화방</div><div class="kpi-val">${s.totalRooms}방</div><div class="kpi-sub">영업대상 ${s.actionableCount}명 · 비타깃 ${s.skipCount}명</div></div>
-      <div class="kpi"><div class="kpi-lbl">💳 실측 단가 확인</div><div class="kpi-val" style="color:#2563eb;">${s.pricedLeadCount}명</div><div class="kpi-sub">결제 ${s.paidPriceCount} · 견적 ${s.quotedPriceCount} · 미언급 ${s.unpricedLeadCount}</div></div>
-      <div class="kpi"><div class="kpi-lbl">📏 실측 중앙가</div><div class="kpi-val" style="font-size:20px;">${fmtKrw(s.empiricalMedianPrice)}</div><div class="kpi-sub">평균 ${fmtKrw(s.empiricalAvgPrice)}</div></div>
-      <div class="kpi"><div class="kpi-lbl">🔁 반복 · 정기</div><div class="kpi-val" style="color:#16a34a;">${s.recurringLeadCount}명</div><div class="kpi-sub">월 정기 / 재주문 / 대행사</div></div>
+      <div class="kpi"><div class="kpi-lbl">📦 살펴본 크몽 채팅방</div><div class="kpi-val">${s.totalRooms}개</div><div class="kpi-sub">연락할 고객 ${s.actionableCount}명 · 크몽알림 제외 ${s.skipCount}명</div></div>
+      <div class="kpi"><div class="kpi-lbl">💳 금액이 나온 고객</div><div class="kpi-val" style="color:#2563eb;">${s.pricedLeadCount}명</div><div class="kpi-sub">실제 결제 ${s.paidPriceCount} · 견적 얘기 ${s.quotedPriceCount} · 금액 안 나옴 ${s.unpricedLeadCount}</div></div>
+      <div class="kpi"><div class="kpi-lbl">📏 보통 1건당 금액(중앙가)</div><div class="kpi-val" style="font-size:20px;">${fmtKrw(s.empiricalMedianPrice)}</div><div class="kpi-sub">평균 ${fmtKrw(s.empiricalAvgPrice)}</div></div>
+      <div class="kpi"><div class="kpi-lbl">🔁 매달 반복할 가능성</div><div class="kpi-val" style="color:#16a34a;">${s.recurringLeadCount}명</div><div class="kpi-sub">월 관리 / 재주문 / 대행사</div></div>
     `;
 
+    const simpleScenarioNames = {
+      conservative: '보수 (적게 팔렸을 때)',
+      base: '기준 (보통 수준일 때)',
+      aggressive: '공격 (잘 팔렸을 때)',
+    };
+
     $('viralSimTable').innerHTML = `
-      <thead><tr><th>시나리오</th><th>전환율 가정(기존/대행/이탈/단순)</th><th>예상성사</th><th>실측확인만 (1회 / 월반복 / 3개월)</th><th>표본중앙가확장 (1회 / 월반복 / 3개월)</th></tr></thead>
+      <thead><tr><th>시나리오</th><th>가정 결제율 (단골/대행사/견적고민/단순문의)</th><th>예상 결제 건수</th><th>대화 속 금액 확인된 고객만 (1회 / 매달 / 3개월)</th><th>전체 고객 확장 계산 (1회 / 매달 / 3개월)</th></tr></thead>
       <tbody>${audit.simulation.map((sc) => `
         <tr>
-          <td><strong>${escHtml(sc.name)}</strong></td>
+          <td><strong>${escHtml(simpleScenarioNames[sc.key] || sc.name)}</strong></td>
           <td class="muted">${Math.round(sc.rates.기존거래처 * 100)}% / ${Math.round(sc.rates.대행사 * 100)}% / ${Math.round(sc.rates.견적이탈 * 100)}% / ${Math.round(sc.rates.단순문의 * 100)}%</td>
           <td><strong>${sc.expectedDeals}건</strong></td>
-          <td><strong>${fmtKrw(sc.strictOneTimeRevenue)}</strong><br/><span class="muted">월반복 +${fmtKrw(sc.strictMonthlyRecurring)} · 3개월 ${fmtKrw(sc.strict3MonthTotal)}</span></td>
-          <td><strong style="color:#2563eb;">${fmtKrw(sc.extendedOneTimeRevenue)}</strong><br/><span class="muted">월반복 +${fmtKrw(sc.extendedMonthlyRecurring)} · 3개월 ${fmtKrw(sc.extended3MonthTotal)}</span></td>
+          <td><strong>${fmtKrw(sc.strictOneTimeRevenue)}</strong><br/><span class="muted">매달 +${fmtKrw(sc.strictMonthlyRecurring)} · 3개월 ${fmtKrw(sc.strict3MonthTotal)}</span></td>
+          <td><strong style="color:#2563eb;">${fmtKrw(sc.extendedOneTimeRevenue)}</strong><br/><span class="muted">매달 +${fmtKrw(sc.extendedMonthlyRecurring)} · 3개월 ${fmtKrw(sc.extended3MonthTotal)}</span></td>
         </tr>
       `).join('')}</tbody>
     `;
 
     $('viralProdTable').innerHTML = audit.byProduct.length
-      ? `<thead><tr><th>실제 바이럴 상품명</th><th>문의</th><th>단가확인(결제)</th><th>최소~중앙~최대</th><th>반복</th><th>업종</th><th>이탈사유</th></tr></thead>
-         <tbody>${audit.byProduct.map((p) => `<tr><td><strong>${escHtml(p.product)}</strong></td><td>${p.total}</td><td>${p.pricedCount}(${p.paidCount})</td><td>${p.pricedCount ? `${fmtKrw(p.minPrice)} ~ <strong>${fmtKrw(p.medianPrice)}</strong> ~ ${fmtKrw(p.maxPrice)}` : '-'}</td><td>${p.recurringCount}</td><td class="muted">${escHtml(p.topIndustries || '-')}</td><td class="muted">${escHtml(p.topDropReasons || '-')}</td></tr>`).join('')}</tbody>`
-      : '<tbody><tr><td class="muted" style="padding:16px;">수집된 크몽 데이터가 없습니다.</td></tr></tbody>';
+      ? `<thead><tr><th>실제 물어본 상품</th><th>문의 수</th><th>금액 확인(결제)</th><th>최저 ~ 보통 ~ 최고 금액</th><th>반복</th><th>많은 업종</th><th>안 산 이유</th></tr></thead>
+         <tbody>${audit.byProduct.map((p) => `<tr><td><strong>${escHtml(p.product)}</strong></td><td>${p.total}명</td><td>${p.pricedCount}명(${p.paidCount})</td><td>${p.pricedCount ? `${fmtKrw(p.minPrice)} ~ <strong>${fmtKrw(p.medianPrice)}</strong> ~ ${fmtKrw(p.maxPrice)}` : '금액 미언급'}</td><td>${p.recurringCount}명</td><td class="muted">${escHtml(p.topIndustries || '-')}</td><td class="muted">${escHtml(p.topDropReasons || '-')}</td></tr>`).join('')}</tbody>`
+      : '<tbody><tr><td class="muted" style="padding:16px;">아직 불러온 크몽 데이터가 없어요.</td></tr></tbody>';
 
     $('viralTopTable').innerHTML = audit.topImmediateList.length
-      ? `<thead><tr><th>#</th><th>등급·SLA</th><th>고객</th><th>바이럴 상품</th><th>실측 단가</th><th>반복</th><th>업종·이탈</th><th>실행</th></tr></thead>
-         <tbody>${audit.topImmediateList.map((t, i) => `<tr><td>${t.rank}</td><td><span class="pill g-${escHtml(t.priority_grade)}">${escHtml(t.priority_grade)}급·${t.lead_score}점</span><br/><span class="pill seg">${escHtml(t.sla_label)}</span></td><td><strong>${escHtml(t.nickname)}</strong></td><td>${escHtml(t.viral_products)}</td><td>${t.real_unit_price > 0 ? `<strong>${fmtKrw(t.real_unit_price)}</strong><br/><span class="muted">${escHtml(t.price_source)}</span>` : '미언급'}</td><td>${escHtml(t.repeat_cycle)}</td><td>${escHtml(t.industry)}<br/><span class="muted">${escHtml(t.drop_reason)}</span></td><td><a class="open-btn" href="${escHtml(t.inbox_url || '#')}" target="_blank" rel="noopener">열기</a> <button class="copy-btn vcopy" data-i="${i}">복사</button></td></tr>`).join('')}</tbody>`
-      : '<tbody><tr><td class="muted" style="padding:16px;">즉시 발송 대상이 없습니다.</td></tr></tbody>';
+      ? `<thead><tr><th>#</th><th>우선순위</th><th>고객</th><th>물어본 상품</th><th>실제 금액</th><th>반복 여부</th><th>업종 · 안 산 이유</th><th>바로 실행</th></tr></thead>
+         <tbody>${audit.topImmediateList.map((t, i) => `<tr><td>${t.rank}</td><td><span class="pill g-${escHtml(t.priority_grade)}">${escHtml(t.priority_grade === 'S' ? '⭐1순위' : `${t.priority_grade}순위`)} · ${t.lead_score}점</span></td><td><strong>${escHtml(t.nickname)}</strong></td><td>${escHtml(t.viral_products)}</td><td>${t.real_unit_price > 0 ? `<strong>${fmtKrw(t.real_unit_price)}</strong><br/><span class="muted">${escHtml(t.price_source)}</span>` : '아직 안 물어봄'}</td><td>${escHtml(t.repeat_cycle)}</td><td>${escHtml(t.industry)}<br/><span class="muted">${escHtml(t.drop_reason)}</span></td><td><a class="open-btn" href="${escHtml(t.inbox_url || '#')}" target="_blank" rel="noopener">채팅</a> <button class="copy-btn vcopy" data-i="${i}">멘트복사</button></td></tr>`).join('')}</tbody>`
+      : '<tbody><tr><td class="muted" style="padding:16px;">바로 연락할 대상이 없습니다.</td></tr></tbody>';
 
     $('viralTopTable').querySelectorAll('.vcopy').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', () => {
         const t = audit.topImmediateList[Number(btn.dataset.i)];
-        if (t) navigator.clipboard.writeText(t.custom_script || '').then(() => toast('멘트 복사됨!'));
+        if (t) navigator.clipboard.writeText(t.custom_script || '').then(() => toast('멘트 복사됨! 크몽에 붙여넣으세요'));
       });
     });
 
@@ -271,28 +410,28 @@
     if (!E()) return;
     const { funnel, byIndustry, bySegment, topKeywords } = E().computeWinRates(allItems);
     $('kpiGrid').innerHTML = `
-      <div class="kpi"><div class="kpi-lbl">🚨 48h 초과 · 미응답</div><div class="kpi-val" style="color:${funnel.overdue48h > 0 ? '#dc2626' : '#16a34a'};">${funnel.overdue48h}명</div></div>
-      <div class="kpi"><div class="kpi-lbl">💎 납품직후 업셀</div><div class="kpi-val" style="color:#d97706;">${funnel.upsellGold}명</div></div>
-      <div class="kpi"><div class="kpi-lbl">💬 회신율</div><div class="kpi-val">${funnel.replyRate}%</div><div class="kpi-sub">${funnel.replied}/${funnel.sent}</div></div>
-      <div class="kpi"><div class="kpi-lbl">🏆 실제 수주율</div><div class="kpi-val" style="color:#2563eb;">${funnel.winRate}%</div><div class="kpi-sub">전환 ${funnel.won}건</div></div>
+      <div class="kpi"><div class="kpi-lbl">🚨 빨리 연락해야 할 고객</div><div class="kpi-val" style="color:${funnel.overdue48h > 0 ? '#dc2626' : '#16a34a'};">${funnel.overdue48h}명</div><div class="kpi-sub">답장이 늦었거나 2일 넘게 안 챙긴 분</div></div>
+      <div class="kpi"><div class="kpi-lbl">🎁 작업 끝난 단골 (추가제안)</div><div class="kpi-val" style="color:#d97706;">${funnel.upsellGold}명</div><div class="kpi-sub">가장 쉽게 재결제 나오는 구간</div></div>
+      <div class="kpi"><div class="kpi-lbl">💬 답장 온 비율</div><div class="kpi-val">${funnel.replyRate}%</div><div class="kpi-sub">보낸 ${funnel.sent}명 중 ${funnel.replied}명 답장</div></div>
+      <div class="kpi"><div class="kpi-lbl">🎉 실제 결제 성공률</div><div class="kpi-val" style="color:#2563eb;">${funnel.winRate}%</div><div class="kpi-sub">결제 성공 총 ${funnel.won}건</div></div>
     `;
     const maxF = Math.max(funnel.total, 1);
     $('funnelBox').innerHTML = [
-      ['전체 영업대상', funnel.total, '#334155'],
-      ['발송완료', funnel.sent, '#2563eb'],
-      ['고객 회신', funnel.replied, '#0284c7'],
-      ['최종 전환', funnel.won, '#16a34a'],
+      ['1) 전체 연락할 고객', funnel.total, '#334155'],
+      ['2) 내가 멘트 보냄', funnel.sent, '#2563eb'],
+      ['3) 고객이 답장 줌', funnel.replied, '#0284c7'],
+      ['4) 🎉 실제 결제 성공!', funnel.won, '#16a34a'],
     ].map(([l, c, col]) => `<div class="funnel-row"><div class="funnel-lbl">${l}</div><div class="funnel-bar-bg"><div class="funnel-bar" style="width:${Math.max(5, Math.round((c / maxF) * 100))}%;background:${col};">${c}명</div></div></div>`).join('');
 
     const tbl = (id, rows, h) => {
       $(id).innerHTML = rows.length
-        ? `<thead><tr><th>${h}</th><th>전체</th><th>발송</th><th>회신</th><th>전환</th><th>수주율</th></tr></thead><tbody>${rows.map((r) => `<tr><td><strong>${escHtml(r.name)}</strong></td><td>${r.total}</td><td>${r.sent}</td><td>${r.replied}</td><td><strong>${r.won}</strong></td><td>${r.winRate}%</td></tr>`).join('')}</tbody>`
-        : '<tbody><tr><td class="muted" style="padding:12px;">데이터 없음</td></tr></tbody>';
+        ? `<thead><tr><th>${h}</th><th>전체</th><th>연락함</th><th>답장옴</th><th>결제성공</th><th>결제율</th></tr></thead><tbody>${rows.map((r) => `<tr><td><strong>${escHtml(r.name)}</strong></td><td>${r.total}</td><td>${r.sent}</td><td>${r.replied}</td><td><strong>${r.won}</strong></td><td><strong>${r.winRate}%</strong></td></tr>`).join('')}</tbody>`
+        : '<tbody><tr><td class="muted" style="padding:12px;">아직 데이터가 없어요</td></tr></tbody>';
     };
     tbl('industryTable', byIndustry, '업종');
-    tbl('segmentTable', bySegment, '세그먼트');
+    tbl('segmentTable', bySegment, '고객 유형');
     $('keywordTable').innerHTML = topKeywords.length
-      ? `<thead><tr><th>키워드</th><th>언급</th><th>전환</th><th>수주율</th></tr></thead><tbody>${topKeywords.map((k) => `<tr><td>${escHtml(k.keyword)}</td><td>${k.total}</td><td>${k.won}</td><td><strong>${k.winRate}%</strong></td></tr>`).join('')}</tbody>`
+      ? `<thead><tr><th>자주 나온 키워드</th><th>언급 수</th><th>결제성공</th><th>결제율</th></tr></thead><tbody>${topKeywords.map((k) => `<tr><td>${escHtml(k.keyword)}</td><td>${k.total}</td><td>${k.won}</td><td><strong>${k.winRate}%</strong></td></tr>`).join('')}</tbody>`
       : '<tbody><tr><td class="muted" style="padding:12px;">키워드 없음</td></tr></tbody>';
   }
 
@@ -300,12 +439,12 @@
     if (!E()) return;
     const res = E().calcKmongQuote(Number($('calcNet').value) || 500000, { hours: Number($('calcHours').value) || 0, feeRate: $('calcFeePct').value });
     $('quoteResult').innerHTML = `
-      <div><strong>제시 견적가:</strong> <span style="color:#2563eb;font-weight:800;">${fmtKrw(res.grossPrice)}</span> (수수료 약 ${res.effectiveFeePct}% / ${fmtKrw(res.feeAmount)})</div>
-      <div style="margin:6px 0;">라이트 <strong>${fmtKrw(res.ladder.basic)}</strong> · 스탠다드 <strong>${fmtKrw(res.ladder.standard)}</strong> · 프리미엄 <strong>${fmtKrw(res.ladder.premium)}</strong></div>
+      <div><strong>크몽에 부를 금액:</strong> <span style="color:#2563eb;font-weight:800;">${fmtKrw(res.grossPrice)}</span> (크몽 수수료 약 ${res.effectiveFeePct}% / ${fmtKrw(res.feeAmount)})</div>
+      <div style="margin:6px 0;">• 저렴(라이트): <strong>${fmtKrw(res.ladder.basic)}</strong> · ⭐ 추천(스탠다드): <strong>${fmtKrw(res.ladder.standard)}</strong> · 고급(프리미엄): <strong>${fmtKrw(res.ladder.premium)}</strong></div>
       <pre class="script" style="max-width:none;">${escHtml(res.quoteText)}</pre>
-      <button id="btnCopyQ" class="btn btn-green">3단 견적 복사</button>
+      <button id="btnCopyQ" class="btn btn-green">📋 3단계 견적 문구 복사</button>
     `;
-    $('btnCopyQ').addEventListener('click', () => navigator.clipboard.writeText(res.quoteText).then(() => toast('견적 문구 복사됨!')));
+    $('btnCopyQ').addEventListener('click', () => navigator.clipboard.writeText(res.quoteText).then(() => toast('견적 문구 복사됨! 크몽 채팅창에 붙여넣으세요')));
   }
 
   function runPolicyLint(copySafe = false) {
@@ -314,12 +453,12 @@
     const res = E().lintMessage(inp.value);
     if (!inp.value.trim()) { $('lintOutput').innerHTML = ''; return; }
     if (res.safe) {
-      $('lintOutput').innerHTML = '<div class="lint-ok">✅ 정책 위반 표현 없음!</div>';
-      if (copySafe) navigator.clipboard.writeText(inp.value).then(() => toast('복사됨!'));
+      $('lintOutput').innerHTML = '<div class="lint-ok">✅ 위험한 단어가 없어요! 안심하고 크몽에 보내셔도 됩니다.</div>';
+      if (copySafe) navigator.clipboard.writeText(inp.value).then(() => toast('복사 완료!'));
       return;
     }
-    $('lintOutput').innerHTML = res.issues.map((i) => `<div class="lint-issue"><strong>"${escHtml(i.matched)}"</strong> (${escHtml(i.label)}) → 추천: <strong>${escHtml(i.suggestion)}</strong></div>`).join('') + `<pre class="script" style="max-width:none;">${escHtml(res.sanitized)}</pre>`;
-    if (copySafe) { inp.value = res.sanitized; navigator.clipboard.writeText(res.sanitized).then(() => toast('안전 치환 후 복사됨!')); }
+    $('lintOutput').innerHTML = res.issues.map((i) => `<div class="lint-issue"><strong>🚨 "${escHtml(i.matched)}"</strong> (${escHtml(i.label)}) — ${escHtml(i.reason)}<br/>👉 이렇게 바꾸세요: <strong>${escHtml(i.suggestion)}</strong></div>`).join('') + `<pre class="script" style="max-width:none;">${escHtml(res.sanitized)}</pre>`;
+    if (copySafe) { inp.value = res.sanitized; navigator.clipboard.writeText(res.sanitized).then(() => toast('안전한 말로 바꾸고 복사했어요!')); }
   }
 
   function runGigAudit() {
@@ -331,9 +470,9 @@
       faq: $('gigFaq').value, requirements: $('gigReqs').value, imageCount: $('gigImgCnt').value, hasVideo: $('gigHasVideo').checked,
     });
     $('auditResult').innerHTML = `
-      <div class="score-hero"><div class="score-num">${r.totalScore}<span style="font-size:15px;">/100</span></div><div><strong>${r.grade}등급</strong></div></div>
+      <div class="score-hero"><div class="score-num">${r.totalScore}<span style="font-size:15px;">/100</span></div><div><strong>${r.grade}등급</strong><div style="font-size:11.5px;color:#cbd5e1;margin-top:3px;">${r.totalScore >= 85 ? '아주 잘 쓰셨어요!' : '아래 고칠 부분만 채우면 문의가 훨씬 늘어나요.'}</div></div></div>
       ${r.breakdown.map((b) => `<div class="funnel-row"><div class="funnel-lbl">${escHtml(b.name)}</div><div class="funnel-bar-bg"><div class="funnel-bar" style="width:${Math.max(8, Math.round((b.score / b.max) * 100))}%;">${b.score}/${b.max}</div></div></div>`).join('')}
-      ${r.fixes.map((f, i) => `<div class="fix-item"><strong>${i + 1}.</strong> ${escHtml(f)}</div>`).join('') || '<div class="lint-ok">감점 항목 없음!</div>'}
+      ${r.fixes.map((f, i) => `<div class="fix-item"><strong>${i + 1}.</strong> ${escHtml(f)}</div>`).join('') || '<div class="lint-ok">🎉 고칠 곳이 하나도 없어요!</div>'}
     `;
   }
 
@@ -345,10 +484,17 @@
   async function sendOnlineTelegram(text, overrideChatId) {
     const botToken = $('tgToken').value.trim();
     const chatId = (overrideChatId || $('tgChatId').value || '').trim();
-    return apiFetch('/api/telegram', {
-      method: 'POST',
-      body: JSON.stringify({ botToken, chatId, text }),
-    });
+    if (syncMode === 'cloud') {
+      return apiFetch('/api/telegram', {
+        method: 'POST',
+        body: JSON.stringify({ botToken, chatId, text }),
+      });
+    }
+    // Direct browser one-way sendMessage when running on GitHub Pages without Cloudflare backend
+    if (!E() || !E().sendTelegramMessage) throw new Error('엔진 로드 오류');
+    const res = await E().sendTelegramMessage({ botToken, chatId, text });
+    if (!res.ok) throw new Error(res.error || '전송 실패');
+    return res;
   }
 
   function downloadBlob(content, filename, mime) {
@@ -368,7 +514,7 @@
     if (v === 'telegram') refreshTelegramPreview();
   }
 
-  async function tryUnlock(pin, remember) {
+  async function tryUnlockCloud(pin, remember) {
     activePin = String(pin || '').trim();
     $('pinErr').textContent = '';
     $('btnUnlock').disabled = true;
@@ -383,7 +529,7 @@
       activePin = '';
       localStorage.removeItem(PIN_STORE_KEY);
       sessionStorage.removeItem(PIN_STORE_KEY);
-      $('pinErr').textContent = err.message || '인증 실패';
+      $('pinErr').textContent = err.message || '비밀번호가 맞지 않아요.';
     } finally {
       $('btnUnlock').disabled = false;
     }
@@ -392,7 +538,7 @@
   // Event wiring
   $('pinForm').addEventListener('submit', (e) => {
     e.preventDefault();
-    tryUnlock($('pinInput').value, $('pinRemember').checked);
+    tryUnlockCloud($('pinInput').value, $('pinRemember').checked);
   });
   $('btnLock').addEventListener('click', () => {
     activePin = '';
@@ -402,7 +548,25 @@
     $('appShell').classList.add('hidden');
     $('pinGate').classList.remove('hidden');
   });
-  $('btnReload').addEventListener('click', () => loadCloudDb(true));
+
+  $('btnDemo').addEventListener('click', async () => {
+    if (!E() || !E().getSamplePracticeItems) return;
+    const demos = E().getSamplePracticeItems();
+    const existingIds = new Set(allItems.map((x) => x.inbox_group_id));
+    let added = 0;
+    for (const d of demos) {
+      if (!existingIds.has(d.inbox_group_id)) { allItems.unshift(d); added += 1; }
+    }
+    savedAt = new Date().toLocaleString('ko-KR');
+    renderAll();
+    toast(added ? `🎯 신입사원 연습 고객 ${added}명을 불러왔어요! 마음껏 눌러보세요.` : '연습 데이터가 이미 들어있어요!');
+  });
+
+  $('btnReload').addEventListener('click', async () => {
+    if (syncMode === 'cloud') await loadCloudDb(true);
+    else if (await loadFromExtBridge(true)) return;
+    else { loadLocalDb(); toast('화면을 새로고침했어요!'); }
+  });
 
   $('fileImportJson').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -410,20 +574,45 @@
     try {
       const parsed = JSON.parse(await file.text());
       const items = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.items) ? parsed.items : []);
-      if (!items.length) throw new Error('JSON 안에 items 배열이 없습니다.');
-      const res = await apiFetch('/api/sync', {
-        method: 'POST',
-        body: JSON.stringify({ items, mode: 'merge', source: 'web-import' }),
-      });
-      allItems = res.items || [];
-      savedAt = res.savedAt || '';
-      $('cloudBadge').textContent = `☁️ Cloudflare KV (${allItems.length}방)`;
-      renderQueue(); renderViralAudit(); renderAnalytics(); refreshTelegramPreview();
-      toast(`JSON 병합 동기화 완료! (총 ${allItems.length}방)`);
+      if (!items.length) throw new Error('JSON 안에 고객 목록(items)이 없어요.');
+      const map = new Map(allItems.map((it) => [String(it.inbox_group_id), it]));
+      for (const it of items) { if (it && it.inbox_group_id) map.set(String(it.inbox_group_id), it); }
+      allItems = Array.from(map.values());
+      await persistAllOrItem(null);
+      renderAll();
+      toast(`백업 파일 불러오기 완료! (총 ${allItems.length}명)`);
     } catch (err) {
-      toast(`JSON 가져오기 실패: ${err.message}`);
+      toast(`불러오기 실패: ${err.message}`);
     }
     e.target.value = '';
+  });
+
+  $('btnConnectCf').addEventListener('click', async () => {
+    let url = ($('cfApiBase').value || '').trim().replace(/\/+$/, '');
+    const pin = ($('cfApiPin').value || '').trim();
+    if (!url || !pin) { $('cfConnStatus').textContent = '⚠️ 주소와 비밀번호(PIN)를 둘 다 넣어주세요.'; return; }
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    apiBase = url;
+    activePin = pin;
+    $('cfConnStatus').textContent = '클라우드 서버 연결 중...';
+    try {
+      await loadCloudDb(true);
+      localStorage.setItem(CF_EXTERNAL_KEY, JSON.stringify({ url, pin }));
+      $('cfConnStatus').textContent = `✅ 연결 완료! (${url})`;
+      $('cfConnStatus').style.color = '#166534';
+    } catch (err) {
+      apiBase = ''; activePin = '';
+      $('cfConnStatus').textContent = `⚠️ 연결 실패: ${err.message}`;
+      $('cfConnStatus').style.color = '#b91c1c';
+    }
+  });
+
+  $('btnClearCf').addEventListener('click', () => {
+    localStorage.removeItem(CF_EXTERNAL_KEY);
+    apiBase = ''; activePin = ''; syncMode = extBridgeReady ? 'ext' : 'local';
+    $('cfApiBase').value = ''; $('cfApiPin').value = '';
+    $('cfConnStatus').textContent = '클라우드 서버 연결을 해제했습니다.';
+    updateModeBadge();
   });
 
   document.querySelectorAll('.nav-tab').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
@@ -435,15 +624,15 @@
   }));
   $('searchBox').addEventListener('input', (e) => { searchQuery = e.target.value || ''; renderQueue(); });
   $('viralJobId').addEventListener('change', renderViralAudit);
-  $('btnViralCopy').addEventListener('click', () => navigator.clipboard.writeText($('viralReportPreview').value).then(() => toast('보고서 복사됨!')));
+  $('btnViralCopy').addEventListener('click', () => navigator.clipboard.writeText($('viralReportPreview').value).then(() => toast('보고서 복사 완료!')));
   $('btnViralSendCto').addEventListener('click', async () => {
     $('viralSendStatus').textContent = '전송 중...';
     try {
       const res = await sendOnlineTelegram($('viralReportPreview').value.trim(), $('viralCtoChatId').value.trim());
-      $('viralSendStatus').textContent = `✅ CTO 보고 전송 완료! (${res.sentChunks || 1}건)`;
+      $('viralSendStatus').textContent = `✅ 텔레그램 보고 전송 완료! (${res.sentChunks || 1}건)`;
       $('viralSendStatus').style.color = '#166534';
     } catch (err) {
-      $('viralSendStatus').textContent = `⚠️ ${err.message}`;
+      $('viralSendStatus').textContent = `⚠️ ${err.message} (6번 탭에서 Bot Token을 먼저 넣어주세요!)`;
       $('viralSendStatus').style.color = '#b91c1c';
     }
   });
@@ -471,7 +660,7 @@
   $('btnTgRefresh').addEventListener('click', refreshTelegramPreview);
   $('btnTgSaveLocal').addEventListener('click', () => {
     localStorage.setItem(TG_LOCAL_KEY, JSON.stringify({ botToken: $('tgToken').value.trim(), chatId: $('tgChatId').value.trim() }));
-    toast('이 기기에 텔레그램 설정 저장됨');
+    toast('이 기기에 텔레그램 설정이 저장됐어요 ✓');
   });
   $('btnTgSendNow').addEventListener('click', async () => {
     $('tgSendStatus').textContent = '전송 중...';
@@ -488,22 +677,21 @@
   $('btnCsv').addEventListener('click', () => {
     const rows = getActionable();
     const esc = (v) => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
-    const headers = ['우선순위', '점수', 'SLA', '세그먼트', '단계', '닉네임', '업종', '메모', '키워드/URL', '예산', '멘트', '링크', '상태'];
+    const headers = ['우선순위', '점수', '지금상태', '고객유형', '단계', '고객이름', '업종', '메모', '관심키워드', '예산', '추천멘트', '채팅링크', '연락결과'];
     const lines = [headers.map(esc).join(','), ...rows.map((it) => {
       const a = it.analysis || {};
       return [a.priority_grade, a.lead_score ?? '', a.sla_label || '', a.customer_type, it.manual_stage || a.stage, it.nickname, a.industry, it.memo || '', a.mentioned_keywords_or_urls, a.estimated_budget, a.custom_script, it.inbox_url, it.outreach_status || '미발송'].map(esc).join(',');
     })];
     downloadBlob('\uFEFF' + lines.join('\r\n'), `kmong_online_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.csv`, 'text/csv;charset=utf-8;');
   });
-  $('btnTxt').addEventListener('click', () => {
-    const txt = $('viralReportPreview').value || '';
-    downloadBlob('\uFEFF' + txt, `kmong_report_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.txt`, 'text/plain;charset=utf-8;');
-  });
   $('btnJson').addEventListener('click', () => {
     downloadBlob(JSON.stringify({ savedAt, count: allItems.length, items: allItems }, null, 2), `kmong_cloud_db_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.json`, 'application/json;charset=utf-8;');
   });
 
-  // Boot: check Cloudflare /api/health and auto-unlock if PIN remembered
+  // Smart Dual-Mode Boot:
+  // 1) Check if running on Cloudflare Pages (same-origin /api/health returns JSON with ok:true)
+  // 2) Else check external saved Cloudflare URL
+  // 3) Else open immediately in Live Online Admin mode (auto-connecting to Chrome Extension bridge or localStorage!)
   (async () => {
     try {
       const savedTg = JSON.parse(localStorage.getItem(TG_LOCAL_KEY) || '{}');
@@ -511,30 +699,61 @@
       if (savedTg.chatId) $('tgChatId').value = savedTg.chatId;
     } catch (_) {}
 
+    let hasSameOriginCloud = false;
     try {
-      const h = await fetch('/api/health').then((r) => r.json());
-      const missing = [];
-      if (!h.pinConfigured) missing.push('환경변수 DASHBOARD_PIN');
-      if (!h.kvBound) missing.push('KV 바인딩 KMONG_KV');
-      if (missing.length) {
-        $('gateHealth').className = 'gate-status warn';
-        $('gateHealth').innerHTML = `⚠️ Cloudflare Pages 초기 설정 필요:<br/><strong>${missing.join(', ')}</strong>을 설정 후 다시 배포해 주세요.`;
-      } else {
-        $('gateHealth').className = 'gate-status ok';
-        $('gateHealth').textContent = `✅ Cloudflare KV + PIN 보안 정상 연결됨 (v${h.version})`;
+      const resp = await fetch('./api/health', { cache: 'no-store' });
+      const ct = resp.headers.get('content-type') || '';
+      if (resp.ok && ct.includes('application/json')) {
+        const h = await resp.json();
+        if (h && h.service === 'kmong-crm-online') {
+          hasSameOriginCloud = true;
+          apiBase = '';
+          $('appShell').classList.add('hidden');
+          $('pinGate').classList.remove('hidden');
+          const missing = [];
+          if (!h.pinConfigured) missing.push('환경변수 DASHBOARD_PIN');
+          if (!h.kvBound) missing.push('KV 바인딩 KMONG_KV');
+          if (missing.length) {
+            $('gateHealth').className = 'gate-status warn';
+            $('gateHealth').innerHTML = `⚠️ Cloudflare 설정 필요: <strong>${missing.join(', ')}</strong>`;
+          } else {
+            $('gateHealth').className = 'gate-status ok';
+            $('gateHealth').textContent = `✅ Cloudflare 온라인 서버 연결 완료 (v${h.version})`;
+          }
+          if (h.telegramEnvConfigured) {
+            $('tgEnvHint').textContent = '✅ Cloudflare 서버에 텔레그램 키가 이미 설정되어 있어요.';
+          }
+          const remembered = localStorage.getItem(PIN_STORE_KEY) || sessionStorage.getItem(PIN_STORE_KEY);
+          if (remembered) {
+            $('pinInput').value = remembered;
+            tryUnlockCloud(remembered, Boolean(localStorage.getItem(PIN_STORE_KEY)));
+          }
+          return;
+        }
       }
-      if (h.telegramEnvConfigured) {
-        $('tgEnvHint').textContent = '✅ Cloudflare 서버 환경변수(TELEGRAM_BOT_TOKEN/CHAT_ID)가 설정되어 있습니다.';
-      }
-    } catch {
-      $('gateHealth').className = 'gate-status warn';
-      $('gateHealth').textContent = '⚠️ Cloudflare Pages Functions(/api/health)에 연결할 수 없습니다. Cloudflare Pages로 배포해 접속해 주세요.';
-    }
+    } catch (_) {}
 
-    const remembered = localStorage.getItem(PIN_STORE_KEY) || sessionStorage.getItem(PIN_STORE_KEY);
-    if (remembered) {
-      $('pinInput').value = remembered;
-      tryUnlock(remembered, Boolean(localStorage.getItem(PIN_STORE_KEY)));
+    if (!hasSameOriginCloud) {
+      // Check saved external Cloudflare Pages URL
+      try {
+        const extCf = JSON.parse(localStorage.getItem(CF_EXTERNAL_KEY) || 'null');
+        if (extCf && extCf.url && extCf.pin) {
+          $('cfApiBase').value = extCf.url;
+          $('cfApiPin').value = extCf.pin;
+          apiBase = extCf.url;
+          activePin = extCf.pin;
+          await loadCloudDb(false);
+          runQuoteCalc();
+          return;
+        }
+      } catch (_) {
+        apiBase = ''; activePin = '';
+      }
+
+      // Live Online Admin (GitHub Pages) — try Chrome Extension bridge first, fallback to browser localStorage
+      runQuoteCalc();
+      const gotExt = await loadFromExtBridge(false);
+      if (!gotExt) loadLocalDb();
     }
   })();
 })();

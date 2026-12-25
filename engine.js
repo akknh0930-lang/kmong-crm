@@ -1422,10 +1422,195 @@
     };
   }
 
+  /**
+   * Feature 9 (v3.0.0): Feynman-Style Beginner Translation Layer
+   * Explains every marketing term, lead priority, and exact next action in plain everyday Korean
+   * so a brand-new employee can understand and act within 3 seconds.
+   */
+  const STATUS_LABELS = {
+    '미발송': '⏳ 아직 안 보냄',
+    '발송완료': '📤 멘트 보냄',
+    '회신': '💬 답장 옴!',
+    '전환': '🎉 결제 성공!',
+    '제외': '🙈 연락 안 함',
+  };
+
+  const SIMPLE_GRADE_LABELS = {
+    S: '⭐ 1순위 (제일 먼저!)',
+    A: '👍 2순위 (좋음)',
+    B: '🙂 3순위 (보통)',
+    C: '💤 나중 (여유될 때)',
+    SKIP: '제외',
+  };
+
+  const SIMPLE_TYPE_LABELS = {
+    '대행사': '🏢 대행사 (매달 계속 맡길 큰손)',
+    '기존거래처': '🤝 예전에 결제한 단골',
+    '실광고주': '👤 일반 사장님 (직접 문의)',
+    '비타깃': '크몽 안내/매니저',
+  };
+
+  function explainLeadSimply(item = {}) {
+    const a = item.analysis || {};
+    const band = a.sla_band || 'ACTIVE';
+    const grade = a.priority_grade || 'B';
+    const ctype = a.customer_type || '실광고주';
+    const stage = item.manual_stage || a.stage || '단순문의';
+
+    let simpleSla = '💬 오늘 대화한 고객';
+    let whyNow = '일반 문의 고객이에요. 무료 점검을 제안하면서 대화를 이어가 보세요.';
+    let nextStep = '① [멘트 복사] 클릭 → ② [채팅 열기]에서 붙여넣고 전송 → ③ 상태를 [📤 멘트 보냄]으로 변경';
+
+    if (band === 'REPLY_URGENT') {
+      simpleSla = '🚨 지금 바로 답장! (기다리는 중)';
+      whyNow = '고객이 마지막으로 질문했는데 아직 답장을 안 했어요! 크몽은 빨리 답장할수록 검색 순위가 올라가요.';
+      nextStep = '지금 당장 [멘트 복사]해서 바로 답장부터 보내주세요!';
+    } else if (band === 'UPSELL_GOLD') {
+      simpleSla = '🎁 작업 방금 끝난 단골 (추가 제안 찬스!)';
+      whyNow = '방금 작업이 끝나서 우리를 가장 믿을 때예요. 다음 달 관리나 추가 작업을 부드럽게 물어보면 결제율이 제일 높아요!';
+      nextStep = '영업 티 안 나는 아래 추천 멘트를 복사해서 안부 인사 겸 보내보세요.';
+    } else if (band === 'HOT') {
+      simpleSla = `🔥 견적 후 1~3일 (가장 잘 팔리는 골든타임!)`;
+      whyNow = '견적을 받아보고 고민 중일 때예요. 이때 가볍게 한 번만 챙겨주면 결제로 이어질 확률이 가장 높아요!';
+      nextStep = '부담 없는 2줄 안부 멘트를 복사해서 바로 보내보세요.';
+    } else if (band === 'WARM') {
+      simpleSla = `🌤️ 며칠째 조용함 (다시 말 걸기)`;
+      whyNow = '시간이 조금 지나서 우리를 잊었을 수 있어요. 단순 안부 대신 "무료로 1가지만 봐드릴게요"라고 말 걸면 답장이 잘 와요.';
+      nextStep = '아래 무료 진단 제안 멘트를 복사해서 보내보세요.';
+    } else if (band === 'COLD') {
+      simpleSla = `❄️ 보름 넘게 조용함 (가볍게 안부)`;
+      whyNow = '오래전 문의라 부담 없이 "최근 사례가 나와서 안부 인사드려요" 정도로 가볍게 다시 말 걸어볼 타이밍이에요.';
+      nextStep = '1순위·2순위 고객부터 다 끝낸 뒤 여유 있을 때 보내보세요.';
+    }
+
+    if (ctype === '대행사' && band !== 'REPLY_URGENT') {
+      whyNow = '마케팅 대행사예요! 한 번 호흡이 맞으면 매달 여러 건을 계속 맡겨줄 수 있는 귀한 거래처니 꼭 정중하게 챙겨주세요.';
+    } else if (ctype === '기존거래처' && band !== 'UPSELL_GOLD' && band !== 'REPLY_URGENT') {
+      whyNow = '이미 우리에게 돈을 내고 써본 단골이에요! 새로 고객 찾는 것보다 단골에게 다시 팔기가 5배 더 쉬워요.';
+    }
+
+    const simpleGreens = (a.green_flags || []).map((g) => {
+      if (g.includes('대행사')) return '✅ 매달 맡길 수 있는 대행사';
+      if (g.includes('결제')) return '✅ 이미 결제해 본 단골';
+      if (g.includes('예산')) return '✅ 예산을 직접 말씀하심 (진짜 살 의사 높음)';
+      if (g.includes('URL')) return '✅ 홈페이지·키워드를 구체적으로 주심';
+      if (g.includes('일정')) return '✅ 원하는 일정·정기 진행을 말씀하심';
+      if (g.includes('깊은')) return '✅ 대화를 길게 나눠서 관심이 큼';
+      if (g.includes('즐겨찾기')) return '✅ 중요 표시(별표) 해둔 고객';
+      return `✅ ${g}`;
+    });
+
+    const simpleReds = (a.red_flags || []).map((r) => {
+      if (r.includes('초저가')) return '⚠️ 너무 싸게만 해달라고 함 (무리하게 깎아주지 마세요!)';
+      if (r.includes('초급박')) return '⚠️ 오늘 당장 급하게 원함 (가능한 일정인지 꼭 먼저 확인!)';
+      if (r.includes('단답')) return '⚠️ "얼마예요?"만 짧게 물어봄 (저렴/추천/고급 3단계로 친절히 안내!)';
+      if (r.includes('취소')) return '⚠️ 취소/환불 얘기가 있었음 (진행 범위를 명확히 적고 시작하세요)';
+      return `⚠️ ${r}`;
+    });
+
+    return {
+      simpleGrade: SIMPLE_GRADE_LABELS[grade] || `${grade}순위`,
+      simpleType: SIMPLE_TYPE_LABELS[ctype] || ctype,
+      simpleSla,
+      simpleStage: stage,
+      whyNow,
+      nextStep,
+      simpleGreens,
+      simpleReds,
+      statusLabel: STATUS_LABELS[item.outreach_status || '미발송'] || (item.outreach_status || '미발송'),
+    };
+  }
+
+  function getSamplePracticeItems() {
+    const samples = [
+      {
+        inbox_group_id: 'demo_101',
+        partner_id: '9001',
+        nickname: '[연습] 강남미소치과',
+        last_msg_at: '2일 전',
+        last_sender: 'ME',
+        last_msg_preview: '작업물 발송 · 납품 완료 확인했습니다!',
+        inbox_url: 'https://kmong.com/inboxes?inbox_group_id=demo_101&partner_id=9001',
+        outreach_status: '미발송',
+        memo: '플레이스 순위 반응 좋음 — 다음 달 관리 제안해보기',
+        msgs: [
+          { sender: 'PARTNER', body: '치과 네이버 플레이스 상위노출 월 관리 정기 진행 원합니다' },
+          { sender: 'SYSTEM', body: '납품 완료 결제 완료 800,000원', is_order_event: 1 },
+        ],
+      },
+      {
+        inbox_group_id: 'demo_102',
+        partner_id: '9002',
+        nickname: '[연습] 성장마케팅대행사',
+        last_msg_at: '3시간 전',
+        last_sender: 'PARTNER',
+        last_msg_preview: '안녕하세요, 블로그 배포 월 30건 도매 단가 얼마인가요?',
+        inbox_url: 'https://kmong.com/inboxes?inbox_group_id=demo_102&partner_id=9002',
+        outreach_status: '미발송',
+        memo: '대행사 큰손 후보 — 꼭 빠르게 3단 안내 보내기',
+        msgs: [
+          { sender: 'PARTNER', body: '마케팅 대행사입니다. 월 물량 30건 블로그 배포 도매 견적 60만원대 가능할까요?' },
+        ],
+      },
+      {
+        inbox_group_id: 'demo_103',
+        partner_id: '9003',
+        nickname: '[연습] 홍대맛집사장님',
+        last_msg_at: '2일 전',
+        last_sender: 'ME',
+        last_msg_preview: '안내드린 스탠다드 35만원 견적 확인 부탁드립니다',
+        inbox_url: 'https://kmong.com/inboxes?inbox_group_id=demo_103&partner_id=9003',
+        outreach_status: '미발송',
+        memo: '',
+        msgs: [
+          { sender: 'PARTNER', body: '카페 바이럴이랑 블로그 체험단 비용이 35만원이면 조금 고민되네요 내부 검토해볼게요' },
+        ],
+      },
+      {
+        inbox_group_id: 'demo_104',
+        partner_id: '9004',
+        nickname: '[연습] 쇼핑몰김대표',
+        last_msg_at: '8일 전',
+        last_sender: 'ME',
+        last_msg_preview: '검토 후 편하실 때 연락주세요',
+        inbox_url: 'https://kmong.com/inboxes?inbox_group_id=demo_104&partner_id=9004',
+        outreach_status: '발송완료',
+        memo: '1차 안부 발송 완료',
+        msgs: [
+          { sender: 'PARTNER', body: '스마트스토어 리뷰 마케팅이랑 언론 보도 견적 문의드립니다' },
+        ],
+      },
+    ];
+
+    return samples.map((s) => {
+      const analysis = analyzeLead(s, s.msgs);
+      return {
+        inbox_group_id: s.inbox_group_id,
+        partner_id: s.partner_id,
+        nickname: s.nickname,
+        is_starred: s.inbox_group_id === 'demo_101' ? 1 : 0,
+        last_msg_at: s.last_msg_at,
+        last_msg_preview: s.last_msg_preview,
+        last_sender: s.last_sender,
+        inbox_url: s.inbox_url,
+        crawl_status: 'DONE',
+        outreach_status: s.outreach_status,
+        memo: s.memo,
+        manual_stage: '',
+        recent_msgs: s.msgs,
+        analysis,
+        updated_at: new Date().toISOString(),
+      };
+    });
+  }
+
   global.KmongSimpleEngine = {
     TIME_ONLY_RE,
     STATUS_BADGE_RE,
     ORDER_EVENT_RE,
+    STATUS_LABELS,
+    SIMPLE_GRADE_LABELS,
+    SIMPLE_TYPE_LABELS,
     buildInboxUrl,
     parseDaysSince,
     computeSlaBand,
@@ -1446,6 +1631,8 @@
     buildRealViralAudit,
     buildCtoAuditReport,
     buildGimpoSyncScripts,
+    explainLeadSimply,
+    getSamplePracticeItems,
     analyzeLead,
     clean,
   };

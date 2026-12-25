@@ -301,16 +301,16 @@
         .toast.show { opacity: 1; }
       </style>
 
-      <button id="crmToggle" class="toggle-btn" title="크몽 CRM 사이드바 열기/닫기">
-        <span>CRM</span>
+      <button id="crmToggle" class="toggle-btn" title="크몽 영업 도우미 열기/닫기">
+        <span>도우미</span>
         <span id="toggleBadge" class="badge-dot" style="display:none;">0</span>
       </button>
 
       <aside id="crmPanel" class="panel">
         <div class="hdr">
           <div>
-            <h2>💼 크몽 CRM v2.0</h2>
-            <div id="hdrSub" class="hdr-sub">현재 대화방 자동 연동</div>
+            <h2>🧑‍🏫 크몽 영업 도우미 v3.0</h2>
+            <div id="hdrSub" class="hdr-sub">현재 채팅 고객을 자동으로 분석해 드려요</div>
           </div>
           <button id="crmClose" class="close-btn">닫기 ✕</button>
         </div>
@@ -319,11 +319,11 @@
 
       <div id="lintBar" class="lint-bar">
         <div class="lint-title">
-          <span>⚠️ 직거래/정책 위반 표현 감지</span>
+          <span>🚨 잠깐! 크몽 금지어 감지 (계정 정지 주의)</span>
           <button id="lintDismiss" style="background:none;border:none;color:#991b1b;cursor:pointer;font-weight:700;">✕</button>
         </div>
         <div id="lintDetail" style="line-height:1.45;margin-bottom:6px;"></div>
-        <button id="lintFixBtn" class="btn btn-dark" style="width:100%;">✨ 안전 문구로 자동 치환</button>
+        <button id="lintFixBtn" class="btn btn-dark" style="width:100%;">✨ 안전한 문장으로 1초 만에 바꾸기</button>
       </div>
 
       <div id="crmToast" class="toast"></div>
@@ -374,16 +374,16 @@
     const { ig, pid } = parseUrlIds();
 
     const overdueCount = cachedItems.filter((it) => it.analysis && it.analysis.is_overdue_48h && (!it.outreach_status || it.outreach_status === '미발송')).length;
-    hdrSub.textContent = `저장 ${cachedItems.length}명 · 48h 경보 ${overdueCount}명`;
+    hdrSub.textContent = `모아둔 고객 ${cachedItems.length}명 · 🚨 빨리 연락 ${overdueCount}명`;
 
     if (!rec) {
       body.innerHTML = `
         <div class="card">
-          <div class="card-title">대화방 선택 대기 중</div>
-          <div class="muted" style="line-height:1.5;">
+          <div class="card-title">🧑‍🏫 왼쪽에서 고객 채팅방을 눌러보세요</div>
+          <div class="muted" style="line-height:1.55;">
             ${ig || pid
-              ? '현재 열린 대화방이 아직 DB에 없습니다. 상단 퍼즐 아이콘(🧩)에서 <strong>빠른 최신화</strong>를 누르거나 아래 견적기·템플릿을 바로 사용하세요.'
-              : '왼쪽 목록에서 고객 대화방을 클릭하면 단계·점수·메모·맞춤멘트가 자동으로 표시됩니다.'}
+              ? '아직 목록에 없는 새 고객이에요! 위쪽 크롬 퍼즐(🧩)에서 <strong>[최근 25명만 빠르게]</strong>를 한 번 누르거나, 아래 3단계 가격 계산기를 바로 써보세요.'
+              : '왼쪽 목록에서 아무 고객이나 클릭하면 <strong>① 어떤 고객인지 ② 지금 무슨 말을 보내면 되는지</strong>를 3초 만에 알려드려요!'}
           </div>
         </div>
         ${renderQuoteCardHtml()}
@@ -393,6 +393,8 @@
     }
 
     const a = rec.analysis || {};
+    const exp = eng && eng.explainLeadSimply ? eng.explainLeadSimply(rec) : null;
+    const statusLabels = (eng && eng.STATUS_LABELS) || {};
     const curStage = rec.manual_stage || a.stage || '신규문의';
     const curStatus = rec.outreach_status || '미발송';
     const slaClass = (a.sla_band === 'REPLY_URGENT' || a.is_overdue_48h) ? 'p-red'
@@ -400,50 +402,54 @@
       : a.sla_band === 'HOT' ? 'p-blue'
       : 'p-gray';
 
-    const greenHtml = (a.green_flags || []).map((f) => `<span class="flag-g">🟢 ${esc(f)}</span>`).join('');
-    const redHtml = (a.red_flags || []).map((f) => `<span class="flag-r">🔴 ${esc(f)}</span>`).join('');
+    const greenHtml = (exp ? exp.simpleGreens : (a.green_flags || [])).map((f) => `<span class="flag-g">${esc(f)}</span>`).join('');
+    const redHtml = (exp ? exp.simpleReds : (a.red_flags || [])).map((f) => `<span class="flag-r">${esc(f)}</span>`).join('');
     const templates = eng ? eng.getQuickTemplates(rec, a) : [];
 
     body.innerHTML = `
-      <div class="card">
-        <div class="card-title">
-          <span>${esc(rec.nickname || rec.inbox_group_id)}</span>
-          <span class="pill p-blue">${esc(a.priority_grade || 'B')}급 · ${a.lead_score != null ? a.lead_score : '-'} / 10점</span>
+      <div class="card" style="background:#eff6ff;border-color:#bfdbfe;">
+        <div class="card-title" style="color:#1e3a8a;">
+          <span>🧑‍🏫 ${esc(rec.nickname || rec.inbox_group_id)} · 3초 요약</span>
+          <span class="pill p-blue">${esc(exp ? exp.simpleGrade : `${a.priority_grade || 'B'}급`)}</span>
         </div>
         <div class="row" style="margin-bottom:6px;">
-          <span class="pill ${slaClass}">${esc(a.sla_label || '일반')}</span>
-          <span class="pill p-gray">${esc(a.customer_type || '실광고주')}</span>
+          <span class="pill ${slaClass}">${esc(exp ? exp.simpleSla : (a.sla_label || '일반'))}</span>
+          <span class="pill p-gray">${esc(exp ? exp.simpleType : (a.customer_type || '일반 고객'))}</span>
           ${a.industry ? `<span class="pill p-green">${esc(a.industry)}</span>` : ''}
         </div>
-        ${(greenHtml || redHtml) ? `<div class="row" style="margin-bottom:6px;">${greenHtml}${redHtml}</div>` : ''}
-        <div class="muted">키워드/URL: ${esc(a.mentioned_keywords_or_urls || '-')} · 예산: ${esc(a.estimated_budget || '미언급')}</div>
+        <div style="font-size:11.5px;color:#1e293b;line-height:1.5;background:#fff;padding:7px 8px;border-radius:7px;border:1px solid #dbeafe;margin-bottom:6px;">
+          <strong>💡 왜 먼저 챙길까요?</strong><br/>${esc(exp ? exp.whyNow : (a.action_strategy || ''))}
+        </div>
+        ${(greenHtml || redHtml) ? `<div class="row" style="margin-bottom:4px;">${greenHtml}${redHtml}</div>` : ''}
+        <div class="muted">관심 주제: ${esc(a.mentioned_keywords_or_urls || '대화 참고')} · 예산: ${esc(a.estimated_budget || '아직 안 물어봄')}</div>
       </div>
 
       <div class="card">
-        <div class="card-title">단계 · 발송상태 · 고객 메모</div>
+        <div class="card-title">⚡ 1초 만에 채팅창에 멘트 넣기</div>
+        <div class="muted" style="margin-bottom:6px;">아래 버튼을 누르면 크몽 입력창에 글이 자동으로 들어가요. 확인 후 엔터만 치세요!</div>
+        <div class="tpl-list">
+          ${templates.map((t, idx) => `<button class="btn btn-soft tpl-btn" data-idx="${idx}">💬 ${esc(t.label)} 바로 넣기</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">📝 진행 상태 체크 · 한 줄 메모</div>
         <div class="grid2" style="margin-bottom:6px;">
           <div>
-            <div class="muted" style="margin-bottom:2px;">영업 단계</div>
+            <div class="muted" style="margin-bottom:2px;">지금 어디까지 왔나요?</div>
             <select id="sbStage">
               ${STAGES.map((st) => `<option value="${st}" ${curStage === st ? 'selected' : ''}>${st}</option>`).join('')}
             </select>
           </div>
           <div>
-            <div class="muted" style="margin-bottom:2px;">발송/전환 상태</div>
+            <div class="muted" style="margin-bottom:2px;">연락 결과</div>
             <select id="sbStatus">
-              ${STATUSES.map((st) => `<option value="${st}" ${curStatus === st ? 'selected' : ''}>${st}</option>`).join('')}
+              ${STATUSES.map((st) => `<option value="${st}" ${curStatus === st ? 'selected' : ''}>${esc(statusLabels[st] || st)}</option>`).join('')}
             </select>
           </div>
         </div>
-        <textarea id="sbMemo" placeholder="고객 메모 (예: 월 5건 희망, 다음주 화요일 재연락)...">${esc(rec.memo || '')}</textarea>
-        <div class="muted" id="memoSaved" style="margin-top:3px;text-align:right;">자동 저장됨</div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">⚡ 원클릭 멘트 바로 넣기</div>
-        <div class="tpl-list">
-          ${templates.map((t, idx) => `<button class="btn btn-soft tpl-btn" data-idx="${idx}">💬 ${esc(t.label)}</button>`).join('')}
-        </div>
+        <textarea id="sbMemo" placeholder="잊지 않을 메모를 적으세요 (예: 월 5건 희망, 다음주 화요일 다시 연락)...">${esc(rec.memo || '')}</textarea>
+        <div class="muted" id="memoSaved" style="margin-top:3px;text-align:right;">적으면 자동 저장돼요</div>
       </div>
 
       ${renderQuoteCardHtml()}
@@ -460,7 +466,7 @@
       rec.outreach_status = e.target.value;
       await saveDb();
       updateToggleBadge();
-      showToast(`상태 저장: ${e.target.value}`);
+      showToast(`상태 저장: ${statusLabels[e.target.value] || e.target.value}`);
     });
 
     let memoTimer = null;
@@ -471,7 +477,7 @@
       memoTimer = setTimeout(async () => {
         rec.memo = e.target.value;
         await saveDb();
-        hint.textContent = '저장 완료 ✓';
+        hint.textContent = '자동 저장 완료 ✓';
       }, 400);
     });
 
@@ -487,10 +493,11 @@
 
   const renderQuoteCardHtml = () => `
     <div class="card">
-      <div class="card-title">💰 크몽 수수료 역산 · 3단 견적기</div>
+      <div class="card-title">💰 3단계 가격표 자동 계산기</div>
+      <div class="muted" style="margin-bottom:6px;">손에 쥐고 싶은 금액만 넣으면 크몽 수수료를 더해서 <strong>저렴 / 추천 / 고급 3개 가격표</strong>를 자동으로 써드려요!</div>
       <div class="grid2" style="margin-bottom:6px;">
-        <input id="qNet" type="number" step="10000" value="300000" placeholder="목표 실수령(원)" />
-        <button id="qCalcBtn" class="btn btn-blue">역산 계산</button>
+        <input id="qNet" type="number" step="10000" value="300000" placeholder="실수령 목표(원)" />
+        <button id="qCalcBtn" class="btn btn-blue">가격표 만들기</button>
       </div>
       <div id="qOut" class="quote-res" style="display:none;"></div>
     </div>
@@ -507,13 +514,13 @@
       const fmt = (n) => `${Number(n).toLocaleString('ko-KR')}원`;
       out.style.display = 'block';
       out.innerHTML = `
-        <div><strong>제시 견적가:</strong> ${fmt(res.grossPrice)} (수수료 약 ${res.effectiveFeePct}% / ${fmt(res.feeAmount)})</div>
+        <div><strong>크몽에 부를 금액:</strong> ${fmt(res.grossPrice)} (수수료 약 ${res.effectiveFeePct}% / ${fmt(res.feeAmount)})</div>
         <div style="margin:4px 0;">
-          • 라이트: <strong>${fmt(res.ladder.basic)}</strong><br/>
-          • 스탠다드(추천): <strong>${fmt(res.ladder.standard)}</strong><br/>
-          • 프리미엄: <strong>${fmt(res.ladder.premium)}</strong>
+          • 저렴(라이트): <strong>${fmt(res.ladder.basic)}</strong><br/>
+          • ⭐ 추천(스탠다드): <strong>${fmt(res.ladder.standard)}</strong><br/>
+          • 고급(프리미엄): <strong>${fmt(res.ladder.premium)}</strong>
         </div>
-        <button id="qInsertBtn" class="btn btn-green" style="width:100%;margin-top:4px;">3단 견적 채팅창에 넣기</button>
+        <button id="qInsertBtn" class="btn btn-green" style="width:100%;margin-top:4px;">💬 3단계 견적 문구 바로 넣기</button>
       `;
       out.querySelector('#qInsertBtn').addEventListener('click', () => insertIntoChat(res.quoteText));
     };
