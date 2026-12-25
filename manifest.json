@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "크몽 간편 영업 CRM",
-  "version": "2.1.0",
-  "description": "403 자동정지 · 인페이지 CRM 사이드바 · 48h 미응답 경보 · 3단 견적기 · 정책 린터 · 수주율 분석 · 상세페이지 진단 · 텔레그램 단방향 리포트",
+  "version": "2.2.0",
+  "description": "403 자동정지 · 실측 바이럴 감사/매출 시뮬레이션(ALKO배제) · 김포PC 동기화 · 인페이지 CRM 사이드바 · 정책 린터 · 텔레그램 단방향 리포트",
   "permissions": [
     "tabs",
     "activeTab",

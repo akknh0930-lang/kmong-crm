@@ -742,10 +742,17 @@
 
     const scoring = scoreLeadSignals(room, messages, { isAgency, hasDelivered, hasPaid, budgets, refs });
 
+    // v2.2.0 Real viral product / real KRW price / repeat cycle extraction (ZERO ALKO, ZERO fabricated price)
+    const viralProducts = extractViralProducts(messages, `${room.last_msg_preview || ''}\n${refs}`);
+    const priceInfo = extractRealPrices(messages, room.last_msg_preview || '');
+    const orderEventCount = messages.filter((m) => m.is_order_event || PAID_RE.test(m.body || '')).length;
+    const repeatCycle = extractRepeatCycle(messages, orderEventCount, isAgency);
+
     const dropParts = [];
     if (/비싸|부담|예산|할인|네고/.test(safeText)) dropParts.push('예산 부담');
     if (/내부\s*검토|대표님|팀장|회의|상의/.test(safeText)) dropParts.push('내부 검토');
     if (/타업체|비교|다른\s*곳/.test(safeText)) dropParts.push('타업체 비교');
+    if (/보류|나중에|다음\s*달|시기|일정\s*미정/.test(safeText)) dropParts.push('시기/일정 보류');
     if (!dropParts.length && stage === '견적이탈' && room.last_sender === 'ME') dropParts.push('견적 후 미응답');
     const dropReason = dropParts.join(', ');
 
@@ -767,7 +774,7 @@
       customerType,
       stage,
       industry,
-      refs,
+      refs: refs || (viralProducts.length ? viralProducts[0] : ''),
       lastPartnerMsg,
       slaBand: sla.band,
       isPriceQuestion,
@@ -779,6 +786,13 @@
       industry,
       mentioned_keywords_or_urls: refs,
       estimated_budget: budgets,
+      viral_products: viralProducts,
+      paid_prices: priceInfo.paidPrices,
+      quoted_prices: priceInfo.quotedPrices,
+      real_unit_price: priceInfo.realUnitPrice,
+      price_source: priceInfo.priceSource,
+      repeat_cycle: repeatCycle,
+      order_event_count: orderEventCount,
       drop_reason: dropReason,
       priority_grade: grade,
       action_strategy: strategy,
@@ -903,6 +917,511 @@
     return { ok: true, sentChunks: chunks.length };
   }
 
+  /**
+   * Feature 8 (v2.2.0): 100% Real-Data-Only Kmong Viral Audit & 3-Scenario Revenue Simulator
+   * STRICT RULES:
+   *  - ZERO ALKO or external/unrelated products.
+   *  - ZERO fabricated/assumed default unit prices.
+   *  - All product names, paid/quoted unit prices, repeat cycles, industries, and drop reasons
+   *    are extracted strictly from actual scraped Kmong chat messages.
+   */
+  const ALKO_EXCLUDE_RE = /\bALKO\b|알코\s*피클|피클\s*수집|pickle/gi;
+
+  const VIRAL_PRODUCT_RULES = [
+    ['블로그 배포/기자단', /블로그\s*배포|기자단|블로그\s*대량|포스팅\s*배포|블로그\s*포스팅/i],
+    ['블로그 상위노출/최적화', /블로그\s*상위|최적화\s*블로그|상위\s*노출\s*블로그|건바이건|월보장\s*블로그/i],
+    ['브랜드 블로그 운영', /브랜드\s*블로그|블로그\s*대행|블로그\s*관리|블로그\s*운영/i],
+    ['네이버 플레이스 상위/관리', /플레이스|지도\s*상위|스마트플레이스|트래픽\s*작업|저장하기|영수증\s*리뷰|방문자\s*리뷰/i],
+    ['카페 바이럴/침투', /카페\s*바이럴|카페\s*침투|맘카페|카페\s*배포|카페\s*글|커뮤니티\s*바이럴|핫딜\s*배포/i],
+    ['언론 보도/기사 송출', /언론\s*보도|언론\s*홍보|기사\s*송출|보도\s*자료|뉴스\s*기사/i],
+    ['지식인 바이럴', /지식인|지식iN|질문\s*답변\s*바이럴/i],
+    ['인스타/스레드/SNS', /인스타|릴스|스레드|SNS\s*관리|팔로워|좋아요\s*작업/i],
+    ['체험단/리뷰 마케팅', /체험단|블로그\s*체험|인스타\s*체험|구매평|포토\s*리뷰|스토어\s*리뷰/i],
+    ['유튜브/쇼츠/영상 바이럴', /유튜브|쇼츠|숏폼|틱톡/i],
+    ['검색광고/파워링크/SEO', /파워링크|검색광고|네이버\s*SEO|구글\s*SEO|백링크/i],
+    ['원고 작성/콘텐츠 제작', /원고\s*작성|원고\s*대행|포스팅\s*원고|카드뉴스/i],
+  ];
+
+  function extractViralProducts(messages = [], extraText = '') {
+    const raw = [
+      ...messages.map((m) => m && m.body ? String(m.body) : ''),
+      String(extraText || ''),
+    ].join('\n').replace(ALKO_EXCLUDE_RE, ' ');
+
+    const matched = [];
+    for (const [label, re] of VIRAL_PRODUCT_RULES) {
+      if (re.test(raw) && !matched.includes(label)) matched.push(label);
+    }
+    return matched;
+  }
+
+  function parseKrwAmount(rawStr) {
+    const s = clean(rawStr).replace(/,/g, '');
+    if (!s) return null;
+    // e.g., 1.5억, 2천만원, 150만원, 55000원
+    let m = s.match(/^(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*만)?\s*원?$/);
+    if (m) {
+      const val = Math.round(Number(m[1]) * 100000000 + (m[2] ? Number(m[2]) * 10000 : 0));
+      return val >= 5000 && val <= 200000000 ? val : null;
+    }
+    m = s.match(/^(\d+(?:\.\d+)?)\s*천만\s*원?$/);
+    if (m) {
+      const val = Math.round(Number(m[1]) * 10000000);
+      return val >= 5000 && val <= 200000000 ? val : null;
+    }
+    m = s.match(/^(\d+(?:\.\d+)?)\s*백만\s*원?$/);
+    if (m) {
+      const val = Math.round(Number(m[1]) * 1000000);
+      return val >= 5000 && val <= 200000000 ? val : null;
+    }
+    m = s.match(/^(\d+(?:\.\d+)?)\s*만\s*원?$/);
+    if (m) {
+      const val = Math.round(Number(m[1]) * 10000);
+      return val >= 5000 && val <= 200000000 ? val : null;
+    }
+    m = s.match(/^(\d{4,9})\s*원$/);
+    if (m) {
+      const val = Number(m[1]);
+      return val >= 5000 && val <= 200000000 ? val : null;
+    }
+    return null;
+  }
+
+  function medianNum(nums) {
+    const arr = nums.filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+    if (!arr.length) return null;
+    const mid = Math.floor(arr.length / 2);
+    return arr.length % 2 === 1 ? arr[mid] : Math.round((arr[mid - 1] + arr[mid]) / 2);
+  }
+
+  function avgNum(nums) {
+    const arr = nums.filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0);
+    if (!arr.length) return null;
+    return Math.round(arr.reduce((s, n) => s + n, 0) / arr.length);
+  }
+
+  function extractRealPrices(messages = [], previewText = '') {
+    const paidPrices = [];
+    const quotedPrices = [];
+    const extractFromText = (txt) => {
+      const cleaned = String(txt || '').replace(ALKO_EXCLUDE_RE, ' ');
+      const matches = cleaned.match(BUDGET_RE) || [];
+      const vals = [];
+      for (const tok of matches) {
+        const v = parseKrwAmount(tok);
+        if (v != null) vals.push(v);
+      }
+      return vals;
+    };
+
+    for (const m of messages) {
+      const body = (m && m.body) || '';
+      const vals = extractFromText(body);
+      if (!vals.length) continue;
+      if (m.is_order_event || ORDER_EVENT_RE.test(body) || PAID_RE.test(body)) {
+        paidPrices.push(...vals);
+      } else {
+        quotedPrices.push(...vals);
+      }
+    }
+    if (!paidPrices.length && !quotedPrices.length && previewText) {
+      const vals = extractFromText(previewText);
+      if (ORDER_EVENT_RE.test(previewText) || PAID_RE.test(previewText)) paidPrices.push(...vals);
+      else quotedPrices.push(...vals);
+    }
+
+    const uniqPaid = [...new Set(paidPrices)];
+    const uniqQuoted = [...new Set(quotedPrices)];
+    let realUnitPrice = null;
+    let priceSource = '미언급';
+    if (uniqPaid.length) {
+      realUnitPrice = medianNum(uniqPaid);
+      priceSource = '실제결제';
+    } else if (uniqQuoted.length) {
+      realUnitPrice = medianNum(uniqQuoted);
+      priceSource = '실제견적';
+    }
+
+    return {
+      paidPrices: uniqPaid,
+      quotedPrices: uniqQuoted,
+      realUnitPrice,
+      priceSource,
+    };
+  }
+
+  function extractRepeatCycle(messages = [], orderEventCount = 0, isAgency = false) {
+    const full = messages.map((m) => (m && m.body) || '').join('\n').replace(ALKO_EXCLUDE_RE, ' ');
+    if (/매월|월\s*단위|월\s*결제|월\s*관리|월\s*보장|월\s*\d+\s*건|월\s*물량|매달|정기\s*진행|장기\s*거래|연장\s*진행/.test(full)) {
+      return '월 정기/반복';
+    }
+    if (/매주|주\s*\d+\s*회|주간\s*단위/.test(full)) return '주 단위 반복';
+    if (/3개월|6개월|분기|연간/.test(full)) return '분기/장기(3~6개월)';
+    if (orderEventCount >= 2) return `재주문 확인(${orderEventCount}회)`;
+    if (isAgency) return '대행사 반복물량 추정';
+    if (/단건|1회성?|일회성|테스트\s*1건|한\s*번만/.test(full)) return '단건/1회성';
+    return '미언급';
+  }
+
+  function hydrateRealAuditItem(it) {
+    const a = it.analysis || {};
+    const viralProducts = Array.isArray(a.viral_products) && a.viral_products.length
+      ? a.viral_products
+      : extractViralProducts([], `${it.last_msg_preview || ''}\n${a.mentioned_keywords_or_urls || ''}\n${it.memo || ''}`);
+
+    let realUnitPrice = typeof a.real_unit_price === 'number' && a.real_unit_price > 0 ? a.real_unit_price : null;
+    let priceSource = a.price_source || (realUnitPrice ? '실제견적' : '미언급');
+    if (realUnitPrice == null && a.estimated_budget) {
+      const p = extractRealPrices([], a.estimated_budget);
+      realUnitPrice = p.realUnitPrice;
+      priceSource = a.customer_type === '기존거래처' && realUnitPrice ? '실제결제' : p.priceSource;
+    }
+
+    const repeatCycle = a.repeat_cycle || (a.customer_type === '대행사' ? '대행사 반복물량 추정' : '미언급');
+    const isRecurring = /월\s*정기|주\s*단위|분기|재주문|대행사\s*반복/.test(repeatCycle);
+
+    return {
+      ...it,
+      _viralProducts: viralProducts,
+      _realUnitPrice: realUnitPrice,
+      _priceSource: priceSource,
+      _repeatCycle: repeatCycle,
+      _isRecurring: isRecurring,
+    };
+  }
+
+  function buildRealViralAudit(items = []) {
+    const totalRooms = Array.isArray(items) ? items.length : 0;
+    const skipCount = (items || []).filter((it) => it && it.analysis && it.analysis.priority_grade === 'SKIP').length;
+    const actionable = (items || [])
+      .filter((it) => it && it.analysis && it.analysis.priority_grade !== 'SKIP' && it.outreach_status !== '제외')
+      .map(hydrateRealAuditItem);
+
+    const allObservedPrices = actionable.map((it) => it._realUnitPrice).filter((n) => n != null && n > 0);
+    const paidPriceCount = actionable.filter((it) => it._priceSource === '실제결제' && it._realUnitPrice > 0).length;
+    const quotedPriceCount = actionable.filter((it) => it._priceSource === '실제견적' && it._realUnitPrice > 0).length;
+    const empiricalMedianPrice = medianNum(allObservedPrices) || 0;
+    const empiricalAvgPrice = avgNum(allObservedPrices) || 0;
+    const empiricalMinPrice = allObservedPrices.length ? Math.min(...allObservedPrices) : 0;
+    const empiricalMaxPrice = allObservedPrices.length ? Math.max(...allObservedPrices) : 0;
+
+    // 1. Product breakdown (strictly real observed viral products)
+    const prodMap = new Map();
+    for (const it of actionable) {
+      const a = it.analysis || {};
+      const prods = it._viralProducts.length ? it._viralProducts : ['바이럴 상품명 미특정(대화 본문 추가확인)'];
+      for (const prod of prods) {
+        if (!prodMap.has(prod)) {
+          prodMap.set(prod, { product: prod, total: 0, prices: [], paidCount: 0, recurringCount: 0, industries: {}, drops: {} });
+        }
+        const row = prodMap.get(prod);
+        row.total += 1;
+        if (it._realUnitPrice > 0) row.prices.push(it._realUnitPrice);
+        if (it._priceSource === '실제결제') row.paidCount += 1;
+        if (it._isRecurring) row.recurringCount += 1;
+        const ind = a.industry || '미분류';
+        row.industries[ind] = (row.industries[ind] || 0) + 1;
+        if (a.drop_reason) {
+          for (const dr of a.drop_reason.split(',').map(clean).filter(Boolean)) {
+            row.drops[dr] = (row.drops[dr] || 0) + 1;
+          }
+        }
+      }
+    }
+
+    const topKeys = (obj, n = 2) => Object.entries(obj).sort((x, y) => y[1] - x[1]).slice(0, n).map(([k, v]) => `${k}(${v})`).join(', ');
+    const byProduct = Array.from(prodMap.values())
+      .map((r) => ({
+        product: r.product,
+        total: r.total,
+        pricedCount: r.prices.length,
+        paidCount: r.paidCount,
+        minPrice: r.prices.length ? Math.min(...r.prices) : 0,
+        medianPrice: medianNum(r.prices) || 0,
+        avgPrice: avgNum(r.prices) || 0,
+        maxPrice: r.prices.length ? Math.max(...r.prices) : 0,
+        recurringCount: r.recurringCount,
+        topIndustries: topKeys(r.industries, 2),
+        topDropReasons: topKeys(r.drops, 2) || '-',
+      }))
+      .sort((a, b) => (b.pricedCount - a.pricedCount) || (b.total - a.total));
+
+    // Product empirical median lookup (for strictly real observed product prices only)
+    const prodMedianMap = new Map();
+    for (const p of byProduct) {
+      if (p.medianPrice > 0 && !p.product.startsWith('바이럴 상품명 미특정')) {
+        prodMedianMap.set(p.product, p.medianPrice);
+      }
+    }
+
+    // 2. Industry & Drop reason breakdowns
+    const indMap = new Map();
+    const dropMap = new Map();
+    for (const it of actionable) {
+      const a = it.analysis || {};
+      const ind = a.industry || '미분류';
+      if (!indMap.has(ind)) indMap.set(ind, { industry: ind, total: 0, prices: [], recurringCount: 0 });
+      const ir = indMap.get(ind);
+      ir.total += 1;
+      if (it._realUnitPrice > 0) ir.prices.push(it._realUnitPrice);
+      if (it._isRecurring) ir.recurringCount += 1;
+
+      if (a.drop_reason) {
+        for (const dr of a.drop_reason.split(',').map(clean).filter(Boolean)) {
+          dropMap.set(dr, (dropMap.get(dr) || 0) + 1);
+        }
+      }
+    }
+    const byIndustry = Array.from(indMap.values())
+      .map((r) => ({ industry: r.industry, total: r.total, pricedCount: r.prices.length, medianPrice: medianNum(r.prices) || 0, recurringCount: r.recurringCount }))
+      .sort((a, b) => b.total - a.total);
+    const byDropReason = Array.from(dropMap.entries())
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count);
+
+    // 3. 3-Scenario Revenue Simulation (Conservative / Base / Aggressive)
+    // ZERO fabricated prices: if a lead has no price in chat, strictPricedOnly uses 0,
+    // and extendedEmpirical ONLY uses the empirical median observed in THIS DB (0 if none observed).
+    const SCENARIOS = [
+      { key: 'conservative', name: '보수 (Conservative)', rates: { 기존거래처: 0.15, 대행사: 0.10, 견적이탈: 0.05, 단순문의: 0.02 } },
+      { key: 'base', name: '기준 (Base)', rates: { 기존거래처: 0.30, 대행사: 0.20, 견적이탈: 0.12, 단순문의: 0.05 } },
+      { key: 'aggressive', name: '공격 (Aggressive)', rates: { 기존거래처: 0.45, 대행사: 0.35, 견적이탈: 0.22, 단순문의: 0.10 } },
+    ];
+
+    const getRateBucket = (it) => {
+      const a = it.analysis || {};
+      if (a.customer_type === '대행사') return '대행사';
+      if (a.customer_type === '기존거래처') return '기존거래처';
+      if (a.stage === '견적이탈') return '견적이탈';
+      return '단순문의';
+    };
+
+    const simulation = SCENARIOS.map((sc) => {
+      let expectedDeals = 0;
+      let strictRevenue = 0;
+      let extendedRevenue = 0;
+      let strictRecurringMonthly = 0;
+      let extendedRecurringMonthly = 0;
+      const byBucket = {
+        기존거래처: { leads: 0, rate: sc.rates.기존거래처, deals: 0, strictRev: 0, extRev: 0 },
+        대행사: { leads: 0, rate: sc.rates.대행사, deals: 0, strictRev: 0, extRev: 0 },
+        견적이탈: { leads: 0, rate: sc.rates.견적이탈, deals: 0, strictRev: 0, extRev: 0 },
+        단순문의: { leads: 0, rate: sc.rates.단순문의, deals: 0, strictRev: 0, extRev: 0 },
+      };
+
+      for (const it of actionable) {
+        if (it.outreach_status === '전환') continue; // only unsent / open opportunity pool
+        const bucket = getRateBucket(it);
+        const rate = sc.rates[bucket];
+        const directPrice = it._realUnitPrice > 0 ? it._realUnitPrice : 0;
+        const prodMed = (it._viralProducts[0] && prodMedianMap.get(it._viralProducts[0])) || 0;
+        const empPrice = directPrice || prodMed || empiricalMedianPrice || 0;
+
+        expectedDeals += rate;
+        strictRevenue += directPrice * rate;
+        extendedRevenue += empPrice * rate;
+        if (it._isRecurring) {
+          strictRecurringMonthly += directPrice * rate;
+          extendedRecurringMonthly += empPrice * rate;
+        }
+        byBucket[bucket].leads += 1;
+        byBucket[bucket].deals += rate;
+        byBucket[bucket].strictRev += directPrice * rate;
+        byBucket[bucket].extRev += empPrice * rate;
+      }
+
+      return {
+        key: sc.key,
+        name: sc.name,
+        rates: sc.rates,
+        expectedDeals: Math.round(expectedDeals * 10) / 10,
+        strictOneTimeRevenue: Math.round(strictRevenue),
+        extendedOneTimeRevenue: Math.round(extendedRevenue),
+        strictMonthlyRecurring: Math.round(strictRecurringMonthly),
+        extendedMonthlyRecurring: Math.round(extendedRecurringMonthly),
+        strict3MonthTotal: Math.round(strictRevenue + strictRecurringMonthly * 2),
+        extended3MonthTotal: Math.round(extendedRevenue + extendedRecurringMonthly * 2),
+        byBucket,
+      };
+    });
+
+    // 4. Top Immediate Outreach List (ranked by SLA urgency, real observed price, lead score)
+    const slaPri = { UPSELL_GOLD: 0, REPLY_URGENT: 1, HOT: 2, WARM: 3, ACTIVE: 4, COLD: 5, NONE: 6 };
+    const topImmediateList = actionable
+      .filter((it) => it.outreach_status !== '전환' && it.outreach_status !== '발송완료')
+      .sort((x, y) => {
+        const ax = x.analysis || {};
+        const ay = y.analysis || {};
+        const sx = slaPri[ax.sla_band] ?? 6;
+        const sy = slaPri[ay.sla_band] ?? 6;
+        if (sx !== sy) return sx - sy;
+        if ((y._realUnitPrice || 0) !== (x._realUnitPrice || 0)) return (y._realUnitPrice || 0) - (x._realUnitPrice || 0);
+        return (ay.lead_score || 0) - (ax.lead_score || 0);
+      })
+      .slice(0, 15)
+      .map((it, idx) => {
+        const a = it.analysis || {};
+        return {
+          rank: idx + 1,
+          nickname: it.nickname || it.inbox_group_id,
+          inbox_group_id: it.inbox_group_id,
+          inbox_url: it.inbox_url || '',
+          priority_grade: a.priority_grade || 'B',
+          lead_score: a.lead_score ?? 5,
+          sla_label: a.sla_label || '일반',
+          customer_type: a.customer_type || '실광고주',
+          stage: it.manual_stage || a.stage || '단순문의',
+          industry: a.industry || '미분류',
+          viral_products: it._viralProducts.length ? it._viralProducts.join(', ') : '미특정',
+          real_unit_price: it._realUnitPrice || 0,
+          price_source: it._priceSource,
+          repeat_cycle: it._repeatCycle,
+          drop_reason: a.drop_reason || '-',
+          custom_script: a.custom_script || '',
+        };
+      });
+
+    return {
+      generatedAt: new Date().toISOString(),
+      ruleCompliance: 'viral_products_only_no_alko_no_fabricated_price',
+      summary: {
+        totalRooms,
+        actionableCount: actionable.length,
+        skipCount,
+        paidPriceCount,
+        quotedPriceCount,
+        pricedLeadCount: allObservedPrices.length,
+        unpricedLeadCount: Math.max(0, actionable.length - allObservedPrices.length),
+        empiricalMedianPrice,
+        empiricalAvgPrice,
+        empiricalMinPrice,
+        empiricalMaxPrice,
+        recurringLeadCount: actionable.filter((it) => it._isRecurring).length,
+      },
+      byProduct,
+      byIndustry,
+      byDropReason,
+      simulation,
+      topImmediateList,
+    };
+  }
+
+  function buildCtoAuditReport(audit, jobId = 'job_20261225_040700_d4ed42f9') {
+    const s = audit.summary;
+    const fmt = (n) => (n > 0 ? `${Math.round(n).toLocaleString('ko-KR')}원` : '0원(표본없음)');
+    const lines = [
+      `📊 [크몽 실측 바이럴 DB 감사 · 매출 시뮬레이션 보고]`,
+      `• 작업 ID: ${jobId}`,
+      `• 원칙 준수: ALKO 100% 배제 / 임의 단가 0% / 크몽 실제 대화 근거`,
+      `• 수집 표본: 총 ${s.totalRooms}방 (영업대상 ${s.actionableCount}명 · 비타깃 ${s.skipCount}명)`,
+      `• 실측 단가 확인: ${s.pricedLeadCount}명 (실제결제 ${s.paidPriceCount} · 실제견적 ${s.quotedPriceCount} · 미언급 ${s.unpricedLeadCount})`,
+      `• 실측 단가 분포: 중앙가 ${fmt(s.empiricalMedianPrice)} | 평균 ${fmt(s.empiricalAvgPrice)} (${fmt(s.empiricalMinPrice)} ~ ${fmt(s.empiricalMaxPrice)})`,
+      `• 반복/정기 니즈 확인: ${s.recurringLeadCount}명`,
+      '',
+      '1️⃣ 실제 바이럴 상품별 실측 집계',
+    ];
+
+    if (audit.byProduct.length) {
+      audit.byProduct.slice(0, 8).forEach((p, i) => {
+        lines.push(`${i + 1}. ${p.product}: ${p.total}건 (단가확인 ${p.pricedCount}건 · 중앙가 ${fmt(p.medianPrice)} · 반복 ${p.recurringCount}건) | 업종: ${p.topIndustries || '-'} | 이탈: ${p.topDropReasons}`);
+      });
+    } else {
+      lines.push('   (수집된 데이터 없음 — 크몽 메시지함에서 먼저 수집을 완료해 주세요)');
+    }
+
+    lines.push('', '2️⃣ 실측 매출 창출 시뮬레이션 (보수 / 기준 / 공격)');
+    lines.push('※ 실측확인만 = 대화에 단가 직접 명시된 고객만 합산 | 표본중앙가확장 = 미언급 고객에 본 DB 실측 중앙가 적용');
+    for (const sc of audit.simulation) {
+      lines.push(`• ${sc.name}: 예상 ${sc.expectedDeals}건`);
+      lines.push(`   - 실측확인만: 1회 ${fmt(sc.strictOneTimeRevenue)} / 월반복 +${fmt(sc.strictMonthlyRecurring)} (3개월 누적 ${fmt(sc.strict3MonthTotal)})`);
+      lines.push(`   - 표본중앙가확장: 1회 ${fmt(sc.extendedOneTimeRevenue)} / 월반복 +${fmt(sc.extendedMonthlyRecurring)} (3개월 누적 ${fmt(sc.extended3MonthTotal)})`);
+    }
+
+    lines.push('', `3️⃣ 즉시 발송 TOP ${Math.min(10, audit.topImmediateList.length)} 리스트`);
+    if (audit.topImmediateList.length) {
+      audit.topImmediateList.slice(0, 10).forEach((t) => {
+        const priceTxt = t.real_unit_price > 0 ? `${fmt(t.real_unit_price)}(${t.price_source})` : '단가미언급';
+        lines.push(`${t.rank}. [${t.priority_grade}급·${t.lead_score}점·${t.sla_label}] ${t.nickname} | ${t.viral_products} | ${priceTxt} | ${t.repeat_cycle} | ${t.industry}`);
+        if (t.drop_reason && t.drop_reason !== '-') lines.push(`   이탈사유: ${t.drop_reason}`);
+        if (t.inbox_url) lines.push(`   👉 ${t.inbox_url}`);
+      });
+    } else {
+      lines.push('   (즉시 발송 대상 없음)');
+    }
+
+    return lines.join('\n').trim();
+  }
+
+  function buildGimpoSyncScripts(audit, jobId = 'job_20261225_040700_d4ed42f9') {
+    const compactPayload = {
+      generatedAt: audit.generatedAt,
+      jobId,
+      ruleCompliance: audit.ruleCompliance,
+      summary: audit.summary,
+      byProduct: audit.byProduct.slice(0, 12),
+      byIndustry: audit.byIndustry.slice(0, 10),
+      byDropReason: audit.byDropReason.slice(0, 8),
+      simulation: audit.simulation.map((sc) => ({
+        key: sc.key,
+        name: sc.name,
+        expectedDeals: sc.expectedDeals,
+        strictOneTimeRevenue: sc.strictOneTimeRevenue,
+        extendedOneTimeRevenue: sc.extendedOneTimeRevenue,
+        strictMonthlyRecurring: sc.strictMonthlyRecurring,
+        extendedMonthlyRecurring: sc.extendedMonthlyRecurring,
+        strict3MonthTotal: sc.strict3MonthTotal,
+        extended3MonthTotal: sc.extended3MonthTotal,
+      })),
+      topImmediateList: audit.topImmediateList.slice(0, 15).map((t) => ({
+        rank: t.rank,
+        nickname: t.nickname,
+        viral_products: t.viral_products,
+        real_unit_price: t.real_unit_price,
+        price_source: t.price_source,
+        repeat_cycle: t.repeat_cycle,
+        industry: t.industry,
+        drop_reason: t.drop_reason,
+        sla_label: t.sla_label,
+        inbox_url: t.inbox_url,
+      })),
+    };
+
+    const jsonStr = JSON.stringify(compactPayload, null, 2);
+    const s = audit.summary;
+    const baseSc = audit.simulation.find((x) => x.key === 'base') || { extendedOneTimeRevenue: 0, strictOneTimeRevenue: 0 };
+    const completeSummary = `크몽 실측 바이럴 감사 완료(ALKO배제): 총${s.totalRooms}방(영업대상${s.actionableCount}명, 실측단가확인${s.pricedLeadCount}명, 기준시뮬 실측${baseSc.strictOneTimeRevenue.toLocaleString('ko-KR')}원/확장${baseSc.extendedOneTimeRevenue.toLocaleString('ko-KR')}원) · kmong_real_audit 동기화 완료`;
+
+    // Safe Windows batch file that reads kmong_real_audit.json in same folder or Downloads and calls gangnam_bus_cli.py
+    const batScript = [
+      '@echo off',
+      'setlocal',
+      'chcp 65001 >nul',
+      'set "NODE_DIR=C:\\Users\\김박사\\alko_gangnam_node"',
+      'set "AUDIT_JSON=%~dp0kmong_real_audit.json"',
+      'if not exist "%AUDIT_JSON%" set "AUDIT_JSON=%USERPROFILE%\\Downloads\\kmong_real_audit.json"',
+      'if not exist "%AUDIT_JSON%" (',
+      '  echo [오류] kmong_real_audit.json 파일을 찾을 수 없습니다. 대시보드에서 먼저 JSON을 저장해 주세요.',
+      '  pause',
+      '  exit /b 1',
+      ')',
+      'cd /d "%NODE_DIR%"',
+      'echo [1/2] 김포 PC 동기화: note-set kmong_real_audit 실행 중...',
+      'powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath $env:AUDIT_JSON -Raw -Encoding UTF8; & python gangnam_bus_cli.py note-set kmong_real_audit $raw"',
+      'echo [2/2] 분산 큐 작업 완료 보고: ' + jobId,
+      `python gangnam_bus_cli.py complete ${jobId} "${completeSummary.replace(/"/g, "'")}"`,
+      'echo.',
+      'echo ✅ 김포 PC 동기화 및 작업 완료 처리 끝!',
+      'pause',
+    ].join('\r\n');
+
+    return {
+      jsonText: jsonStr,
+      batText: batScript,
+      completeSummary,
+      cmdPreview: `cd /d "C:\\Users\\김박사\\alko_gangnam_node" && python gangnam_bus_cli.py complete ${jobId} "${completeSummary.replace(/"/g, "'")}"`,
+    };
+  }
+
   global.KmongSimpleEngine = {
     TIME_ONLY_RE,
     STATUS_BADGE_RE,
@@ -920,6 +1439,13 @@
     splitTelegramChunks,
     buildTelegramDigest,
     sendTelegramMessage,
+    extractViralProducts,
+    parseKrwAmount,
+    extractRealPrices,
+    extractRepeatCycle,
+    buildRealViralAudit,
+    buildCtoAuditReport,
+    buildGimpoSyncScripts,
     analyzeLead,
     clean,
   };

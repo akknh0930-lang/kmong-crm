@@ -82,15 +82,17 @@
 <body>
   <div class="top">
     <div class="top-row">
-      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.1.0</span></h1>
+      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.2.0</span></h1>
       <div>
         <button id="btnCsv" class="btn btn-blue">CSV 저장</button>
         <button id="btnTxt" class="btn btn-gray">텍스트(.txt) 저장</button>
+        <button id="btnJson" class="btn btn-gray">JSON 백업</button>
       </div>
     </div>
     <div id="meta" class="meta">불러오는 중...</div>
     <div class="nav-tabs">
       <button class="nav-tab active" data-view="queue">📋 영업 큐 · SLA 트리아지</button>
+      <button class="nav-tab" data-view="viral">📈 실측 바이럴 감사 · 김포 동기화</button>
       <button class="nav-tab" data-view="analytics">📊 전환율 · 수주율 분석</button>
       <button class="nav-tab" data-view="tools">💰 3단 견적기 · 정책 린터</button>
       <button class="nav-tab" data-view="audit">🎯 상세페이지 0~100점 진단</button>
@@ -319,6 +321,71 @@
             <button id="btnTgSendNow" class="btn btn-green" style="flex:1;">📨 지금 텔레그램으로 전송</button>
           </div>
           <div id="tgSendStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: REAL VIRAL AUDIT & GIMPO PC SYNC (v2.2.0) -->
+    <section id="view-viral" class="view">
+      <div class="lint-ok" style="margin-bottom:14px;font-size:12.5px;">
+        🛡️ <strong>실측 원칙 100% 준수 모드</strong> — ALKO 등 별도 상품 100% 배제 · 임의 단가 대입 0% · 오직 크몽 실제 대화 내역에서 추출된 <strong>바이럴 상품명 · 실제 결제/견적 단가 · 반복 주기 · 업종 · 이탈 사유</strong>만으로 집계합니다.
+      </div>
+      <div class="kpi-grid" id="viralKpiGrid"></div>
+
+      <div class="card">
+        <h2>💰 실측 매출 창출 시뮬레이션 (보수 / 기준 / 공격)</h2>
+        <p class="muted" style="margin-top:0;">임의 단가를 대입하지 않고 ① <strong>실측 단가 직접 확인 고객만</strong> ② <strong>미언급 고객에 본 DB 실측 중앙가 적용</strong> 두 가지 기준을 투명하게 병기합니다.</p>
+        <table id="viralSimTable"></table>
+      </div>
+
+      <div class="card">
+        <h2>📦 실제 바이럴 상품별 실측 집계 (대화 내역 근거)</h2>
+        <table id="viralProdTable"></table>
+      </div>
+
+      <div class="card">
+        <h2>🚀 즉시 발송 TOP 리스트 (실측 단가 · SLA 우선)</h2>
+        <table id="viralTopTable"></table>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <h2>📨 CTO(8285810002) 실측 보고서 미리보기</h2>
+          <div class="grid3" style="margin-bottom:8px;">
+            <div class="field" style="grid-column:span 2;margin-bottom:0;">
+              <label>분산 큐 작업 ID</label>
+              <input id="viralJobId" value="job_20261225_040700_d4ed42f9" />
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>CTO Chat ID</label>
+              <input id="viralCtoChatId" value="8285810002" />
+            </div>
+          </div>
+          <div class="field">
+            <textarea id="viralReportPreview" rows="13" style="font-size:12px;line-height:1.45;"></textarea>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="btnViralRefresh" class="btn btn-gray">재집계</button>
+            <button id="btnViralCopy" class="btn btn-blue">📋 보고서 복사</button>
+            <button id="btnViralSendCto" class="btn btn-green" style="flex:1;">📨 CTO(8285810002)께 텔레그램 즉시 보고</button>
+          </div>
+          <div id="viralSendStatus" class="muted" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="card">
+          <h2>🔄 김포 PC 동기화 (`kmong_real_audit` · `complete`)</h2>
+          <p class="muted" style="margin-top:0;line-height:1.5;">
+            아래 두 버튼을 순서대로 눌러 <strong><code>kmong_real_audit.json</code></strong>과 <strong><code>sync_to_gimpo.bat</code></strong>을 같은 폴더(예: Downloads)에 저장한 뒤, <strong><code>sync_to_gimpo.bat</code>을 더블클릭</strong>하면 <code>gangnam_bus_cli.py note-set kmong_real_audit</code>과 <code>complete</code>가 자동 실행됩니다.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <button id="btnDownloadAuditJson" class="btn btn-blue">1) kmong_real_audit.json 저장</button>
+            <button id="btnDownloadSyncBat" class="btn btn-dark">2) sync_to_gimpo.bat 저장</button>
+          </div>
+          <div class="field">
+            <label>수동 실행용 CMD 명령 미리보기</label>
+            <textarea id="viralCmdPreview" rows="4" readonly style="font-size:11.5px;background:#f8fafc;"></textarea>
+          </div>
+          <button id="btnCopyViralCmd" class="btn btn-gray">명령어 복사</button>
         </div>
       </div>
     </section>

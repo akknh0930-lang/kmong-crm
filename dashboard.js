@@ -419,10 +419,11 @@ function downloadBlob(content, filename, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-// View switching (also supports hash #analytics, #tools, #audit, #telegram)
+// View switching (also supports hash #viral, #analytics, #tools, #audit, #telegram)
 function switchView(viewName) {
   document.querySelectorAll('.nav-tab').forEach((b) => b.classList.toggle('active', b.dataset.view === viewName));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${viewName}`));
+  if (viewName === 'viral') renderViralAudit();
   if (viewName === 'analytics') renderAnalytics();
   if (viewName === 'tools') runQuoteCalc();
   if (viewName === 'telegram') refreshTelegramPreview();
@@ -602,6 +603,199 @@ document.getElementById('btnTxt').addEventListener('click', () => {
   downloadBlob('\uFEFF' + lines.join('\r\n'), `kmong_sales_list_${ts}.txt`, 'text/plain;charset=utf-8;');
 });
 
+document.getElementById('btnJson').addEventListener('click', () => {
+  const ts = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const payload = { savedAt, count: allItems.length, items: allItems };
+  downloadBlob(JSON.stringify(payload, null, 2), `kmong_crm_db_${ts}.json`, 'application/json;charset=utf-8;');
+});
+
+// TAB 6: Real Viral Audit & Gimpo PC Sync (v2.2.0 — ZERO ALKO, ZERO fabricated price)
+let lastViralAudit = null;
+let lastGimpoSync = null;
+
+function fmtKrw(n) {
+  return n > 0 ? `${Math.round(n).toLocaleString('ko-KR')}원` : '0원(표본없음)';
+}
+
+function renderViralAudit() {
+  if (!E() || !E().buildRealViralAudit) return;
+  const audit = E().buildRealViralAudit(allItems.map(hydrateAnalysis));
+  lastViralAudit = audit;
+  const jobId = (document.getElementById('viralJobId').value || 'job_20261225_040700_d4ed42f9').trim();
+  const sync = E().buildGimpoSyncScripts(audit, jobId);
+  lastGimpoSync = sync;
+  const s = audit.summary;
+
+  document.getElementById('viralKpiGrid').innerHTML = `
+    <div class="kpi">
+      <div class="kpi-lbl">📦 실측 수집 대화방</div>
+      <div class="kpi-val">${s.totalRooms}방</div>
+      <div class="kpi-sub">영업대상 ${s.actionableCount}명 · 비타깃 ${s.skipCount}명</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">💳 실측 단가 확인</div>
+      <div class="kpi-val" style="color:#2563eb;">${s.pricedLeadCount}명</div>
+      <div class="kpi-sub">실제결제 ${s.paidPriceCount} · 실제견적 ${s.quotedPriceCount} · 미언급 ${s.unpricedLeadCount}</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">📏 실측 중앙 / 평균 단가</div>
+      <div class="kpi-val" style="font-size:20px;">${fmtKrw(s.empiricalMedianPrice)}</div>
+      <div class="kpi-sub">평균 ${fmtKrw(s.empiricalAvgPrice)} (${fmtKrw(s.empiricalMinPrice)} ~ ${fmtKrw(s.empiricalMaxPrice)})</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">🔁 반복 · 정기 니즈</div>
+      <div class="kpi-val" style="color:#16a34a;">${s.recurringLeadCount}명</div>
+      <div class="kpi-sub">월 정기 / 재주문 / 대행사 반복</div>
+    </div>
+  `;
+
+  document.getElementById('viralSimTable').innerHTML = `
+    <thead>
+      <tr>
+        <th>시나리오</th>
+        <th>세그먼트 전환율 가정 (기존/대행사/견적이탈/단순)</th>
+        <th>예상 성사</th>
+        <th>실측 단가 확인분만 (1회 / 월반복 / 3개월)</th>
+        <th>표본 중앙가 확장 (1회 / 월반복 / 3개월)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${audit.simulation.map((sc) => `
+        <tr>
+          <td><strong>${escHtml(sc.name)}</strong></td>
+          <td class="muted">${Math.round(sc.rates.기존거래처 * 100)}% / ${Math.round(sc.rates.대행사 * 100)}% / ${Math.round(sc.rates.견적이탈 * 100)}% / ${Math.round(sc.rates.단순문의 * 100)}%</td>
+          <td><strong>${sc.expectedDeals}건</strong></td>
+          <td>
+            <strong>${fmtKrw(sc.strictOneTimeRevenue)}</strong><br/>
+            <span class="muted">월반복 +${fmtKrw(sc.strictMonthlyRecurring)} · 3개월 ${fmtKrw(sc.strict3MonthTotal)}</span>
+          </td>
+          <td>
+            <strong style="color:#2563eb;">${fmtKrw(sc.extendedOneTimeRevenue)}</strong><br/>
+            <span class="muted">월반복 +${fmtKrw(sc.extendedMonthlyRecurring)} · 3개월 ${fmtKrw(sc.extended3MonthTotal)}</span>
+          </td>
+        </tr>
+      `).join('')}
+    </tbody>
+  `;
+
+  document.getElementById('viralProdTable').innerHTML = audit.byProduct.length
+    ? `
+      <thead><tr><th>실제 바이럴 상품명</th><th>문의</th><th>단가확인(결제)</th><th>최소 ~ 중앙 ~ 최대 단가</th><th>반복</th><th>주요 업종</th><th>주요 이탈사유</th></tr></thead>
+      <tbody>
+        ${audit.byProduct.map((p) => `
+          <tr>
+            <td><strong>${escHtml(p.product)}</strong></td>
+            <td>${p.total}건</td>
+            <td>${p.pricedCount}건 (${p.paidCount})</td>
+            <td>${p.pricedCount ? `${fmtKrw(p.minPrice)} ~ <strong>${fmtKrw(p.medianPrice)}</strong> ~ ${fmtKrw(p.maxPrice)}` : '<span class="muted">단가 미언급</span>'}</td>
+            <td>${p.recurringCount}건</td>
+            <td class="muted">${escHtml(p.topIndustries || '-')}</td>
+            <td class="muted">${escHtml(p.topDropReasons || '-')}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    `
+    : '<tbody><tr><td class="muted">아직 수집된 크몽 대화가 없습니다. 크몽 메시지함에서 [🛡️ 안전 수집]을 먼저 실행해 주세요.</td></tr></tbody>';
+
+  const topTbl = document.getElementById('viralTopTable');
+  topTbl.innerHTML = audit.topImmediateList.length
+    ? `
+      <thead><tr><th>#</th><th>등급·SLA</th><th>고객</th><th>실제 바이럴 상품</th><th>실측 단가</th><th>반복주기</th><th>업종·이탈사유</th><th>실행</th></tr></thead>
+      <tbody>
+        ${audit.topImmediateList.map((t, idx) => `
+          <tr>
+            <td>${t.rank}</td>
+            <td><span class="pill g-${escHtml(t.priority_grade)}">${escHtml(t.priority_grade)}급 · ${t.lead_score}점</span><br/><span class="pill seg">${escHtml(t.sla_label)}</span></td>
+            <td><strong>${escHtml(t.nickname)}</strong><br/><span class="muted">${escHtml(t.customer_type)} · ${escHtml(t.stage)}</span></td>
+            <td>${escHtml(t.viral_products)}</td>
+            <td>${t.real_unit_price > 0 ? `<strong>${fmtKrw(t.real_unit_price)}</strong><br/><span class="muted">${escHtml(t.price_source)}</span>` : '<span class="muted">미언급</span>'}</td>
+            <td>${escHtml(t.repeat_cycle)}</td>
+            <td>${escHtml(t.industry)}<br/><span class="muted">${escHtml(t.drop_reason)}</span></td>
+            <td>
+              <a class="open-btn" href="${escHtml(t.inbox_url || '#')}" target="_blank" rel="noopener">열기</a>
+              <button class="copy-btn viral-copy-script" data-idx="${idx}" style="margin-top:4px;">멘트복사</button>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    `
+    : '<tbody><tr><td class="muted">즉시 발송 대상이 없습니다.</td></tr></tbody>';
+
+  topTbl.querySelectorAll('.viral-copy-script').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const t = audit.topImmediateList[Number(btn.dataset.idx)];
+      if (!t) return;
+      navigator.clipboard.writeText(t.custom_script || '').then(() => {
+        const b = e.currentTarget;
+        b.textContent = '복사됨!';
+        setTimeout(() => { b.textContent = '멘트복사'; }, 1000);
+      });
+    });
+  });
+
+  document.getElementById('viralReportPreview').value = E().buildCtoAuditReport(audit, jobId);
+  document.getElementById('viralCmdPreview').value = sync.cmdPreview;
+}
+
+document.getElementById('btnViralRefresh').addEventListener('click', renderViralAudit);
+document.getElementById('viralJobId').addEventListener('change', renderViralAudit);
+
+document.getElementById('btnViralCopy').addEventListener('click', (e) => {
+  const txt = document.getElementById('viralReportPreview').value;
+  navigator.clipboard.writeText(txt).then(() => {
+    const b = e.currentTarget;
+    b.textContent = '복사 완료!';
+    setTimeout(() => { b.textContent = '📋 보고서 복사'; }, 1000);
+  });
+});
+
+document.getElementById('btnViralSendCto').addEventListener('click', async () => {
+  const out = document.getElementById('viralSendStatus');
+  const chatId = (document.getElementById('viralCtoChatId').value || '8285810002').trim();
+  const text = document.getElementById('viralReportPreview').value.trim();
+  const st = await chrome.storage.local.get(TG_SETTINGS_KEY);
+  const botToken = (st && st[TG_SETTINGS_KEY] && st[TG_SETTINGS_KEY].botToken) || document.getElementById('tgToken').value.trim();
+  if (!botToken) {
+    out.textContent = '⚠️ 먼저 [📨 텔레그램 리포트] 탭에서 Bot Token을 로컬 저장해 주세요.';
+    out.style.color = '#b91c1c';
+    return;
+  }
+  out.textContent = `📨 CTO(${chatId})께 실측 보고서 전송 중...`;
+  out.style.color = '#475569';
+  const res = await chrome.runtime.sendMessage({
+    type: 'SEND_TELEGRAM_ONEWAY',
+    botToken,
+    chatId,
+    text,
+  });
+  if (res && res.ok) {
+    out.textContent = `✅ CTO(${chatId})께 텔레그램 보고 완료! (${res.sentChunks || 1}건 발송됨)`;
+    out.style.color = '#166534';
+  } else {
+    out.textContent = `⚠️ ${(res && res.error) || '전송 실패'}`;
+    out.style.color = '#b91c1c';
+  }
+});
+
+document.getElementById('btnDownloadAuditJson').addEventListener('click', () => {
+  if (!lastGimpoSync) renderViralAudit();
+  if (lastGimpoSync) downloadBlob(lastGimpoSync.jsonText, 'kmong_real_audit.json', 'application/json;charset=utf-8;');
+});
+
+document.getElementById('btnDownloadSyncBat').addEventListener('click', () => {
+  if (!lastGimpoSync) renderViralAudit();
+  if (lastGimpoSync) downloadBlob(lastGimpoSync.batText, 'sync_to_gimpo.bat', 'application/x-msdos-program;charset=utf-8;');
+});
+
+document.getElementById('btnCopyViralCmd').addEventListener('click', (e) => {
+  const txt = document.getElementById('viralCmdPreview').value;
+  navigator.clipboard.writeText(txt).then(() => {
+    const b = e.currentTarget;
+    b.textContent = '복사됨!';
+    setTimeout(() => { b.textContent = '명령어 복사'; }, 1000);
+  });
+});
+
 chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY, TG_SETTINGS_KEY]).then((st) => {
   if (st && st[STORAGE_KEY]) {
     allItems = st[STORAGE_KEY].items || [];
@@ -618,12 +812,13 @@ chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY, TG_SETTINGS_KEY]).then((st
     }
   }
   renderQueue();
+  renderViralAudit();
   renderAnalytics();
   runQuoteCalc();
   refreshTelegramPreview();
 
   const hash = (location.hash || '').replace('#', '');
-  if (['queue', 'analytics', 'tools', 'audit', 'telegram'].includes(hash)) {
+  if (['queue', 'viral', 'analytics', 'tools', 'audit', 'telegram'].includes(hash)) {
     switchView(hash);
   }
 });

@@ -143,6 +143,7 @@ $('btnStop').addEventListener('click', () => {
   if (activeTabId) chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STOP' });
 });
 $('btnDashboard').addEventListener('click', () => openDash('#queue'));
+$('btnViral').addEventListener('click', () => openDash('#viral'));
 $('btnTgSend').addEventListener('click', async () => {
   const st = await chrome.storage.local.get('kmong_tg_settings');
   const cfg = st && st.kmong_tg_settings;
