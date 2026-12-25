@@ -23,6 +23,7 @@ body { width: 330px; font-family: "Malgun Gothic", -apple-system, sans-serif; ba
 .tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .mini-btn { border: 1px solid #cbd5e1; background: #f8fafc; color: #1e293b; border-radius: 7px; padding: 6px 4px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
 .mini-btn:hover { background: #e2e8f0; }
+.mini-btn:disabled { opacity: .45; cursor: not-allowed; }
 .bar-bg { width: 100%; height: 6px; background: #e2e8f0; border-radius: 99px; overflow: hidden; }
 .bar-fill { height: 100%; width: 0%; background: #2563eb; transition: width .2s; }
 .msg { font-size: 11.5px; color: #475569; line-height: 1.45; }

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "크몽 간편 영업 CRM",
-  "version": "2.2.0",
-  "description": "403 자동정지 · 실측 바이럴 감사/매출 시뮬레이션(ALKO배제) · 김포PC 동기화 · 인페이지 CRM 사이드바 · 정책 린터 · 텔레그램 단방향 리포트",
+  "version": "2.3.0",
+  "description": "끝까지 안전 자동 수집(20명→90초 휴식·403 즉시중단) · 실측 바이럴 감사/매출 시뮬레이션 · 김포PC 동기화 · 인페이지 CRM · 텔레그램 리포트",
   "permissions": [
     "tabs",
     "activeTab",

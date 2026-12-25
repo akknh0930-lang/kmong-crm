@@ -36,6 +36,7 @@ function renderProgress(p) {
   $('bar').style.width = `${p.running ? Math.max(pct, 8) : (savedItems.length ? 100 : pct)}%`;
   $('msg').textContent = p.message || '대기 중';
   $('msg').className = p.rateLimited ? 'msg warn' : 'msg';
+  $('btnAuto').disabled = Boolean(p.running);
   $('btnHot').disabled = Boolean(p.running);
   $('btnFull').disabled = Boolean(p.running);
   if (p.running) $('btnStop').classList.remove('hidden');
@@ -85,6 +86,7 @@ async function init() {
 
   $('statusLine').textContent = '크몽 메시지함 연결됨 · 바로 실행 가능';
   $('statusLine').className = 'ok';
+  $('btnAuto').disabled = false;
   $('btnHot').disabled = false;
   $('btnFull').disabled = false;
   $('btnSidebar').disabled = false;
@@ -131,6 +133,7 @@ $('btnOpenInbox').addEventListener('click', () => {
   chrome.tabs.create({ url: KMONG_INBOX_URL });
   window.close();
 });
+$('btnAuto').addEventListener('click', () => start('auto'));
 $('btnHot').addEventListener('click', () => start('hot'));
 $('btnFull').addEventListener('click', () => start('full'));
 $('btnSidebar').addEventListener('click', async () => {

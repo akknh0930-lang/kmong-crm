@@ -430,9 +430,97 @@
     return payload;
   };
 
+  // On-page floating progress pill (visible while collecting or on 403 alert even after popup closes)
+  let pillEl = null;
+  const ensurePill = () => {
+    if (pillEl && document.contains(pillEl)) return pillEl;
+    pillEl = document.createElement('div');
+    pillEl.id = 'kmong-crm-auto-pill';
+    pillEl.style.cssText = [
+      'position:fixed', 'left:16px', 'bottom:16px', 'z-index:2147483641',
+      'background:#0f172a', 'color:#f8fafc', 'border:1px solid #334155',
+      'border-radius:10px', 'padding:10px 13px', 'max-width:410px',
+      'box-shadow:0 8px 24px rgba(15,23,42,.35)', 'font-family:"Malgun Gothic",-apple-system,sans-serif',
+      'font-size:12px', 'line-height:1.45', 'display:none', 'align-items:center', 'gap:10px',
+    ].join(';');
+    pillEl.innerHTML = `
+      <div style="flex:1;min-width:0;">
+        <div id="kmongPillTitle" style="font-weight:800;font-size:12px;color:#93c5fd;">크몽 CRM 안전 수집</div>
+        <div id="kmongPillMsg" style="margin-top:2px;word-break:keep-all;">대기 중</div>
+      </div>
+      <button id="kmongPillBtn" style="border:none;border-radius:7px;padding:6px 10px;font-weight:700;font-size:11.5px;cursor:pointer;background:#dc2626;color:#fff;white-space:nowrap;">중지</button>
+    `;
+    document.documentElement.appendChild(pillEl);
+    pillEl.querySelector('#kmongPillBtn').addEventListener('click', () => {
+      if (running) {
+        stopFlag = true;
+        progress.message = '중지 요청됨 · 현재 작업 마무리 후 저장 중...';
+        updatePill();
+      } else {
+        pillEl.style.display = 'none';
+      }
+    });
+    return pillEl;
+  };
+
+  const updatePill = () => {
+    try {
+      const el = ensurePill();
+      const titleEl = el.querySelector('#kmongPillTitle');
+      const msgEl = el.querySelector('#kmongPillMsg');
+      const btnEl = el.querySelector('#kmongPillBtn');
+
+      if (!progress.running && !progress.rateLimited && !progress.doneCount && progress.message === '대기 중') {
+        el.style.display = 'none';
+        return;
+      }
+      el.style.display = 'flex';
+      if (progress.rateLimited) {
+        el.style.background = '#7f1d1d';
+        el.style.borderColor = '#ef4444';
+        titleEl.textContent = '⚠️ 크몽 요청 제한 감지 · 즉시 중단됨';
+        titleEl.style.color = '#fecaca';
+      } else if (progress.cooldownLeftSec > 0) {
+        el.style.background = '#1e293b';
+        el.style.borderColor = '#3b82f6';
+        titleEl.textContent = `⏳ 403 방지 자동 휴식 중 (${progress.round || 1}회차 완료)`;
+        titleEl.style.color = '#93c5fd';
+      } else if (progress.running) {
+        el.style.background = '#0f172a';
+        el.style.borderColor = '#334155';
+        titleEl.textContent = progress.mode === 'auto'
+          ? `🔄 안전 연속 자동 수집 (${progress.round || 1}회차 · 누적 ${progress.doneCount || 0}명)`
+          : '🛡️ 크몽 안전 수집 진행 중';
+        titleEl.style.color = '#86efac';
+      } else {
+        el.style.background = '#064e3b';
+        el.style.borderColor = '#10b981';
+        titleEl.textContent = '✅ 크몽 수집 완료';
+        titleEl.style.color = '#a7f3d0';
+      }
+      msgEl.textContent = progress.message || '';
+      btnEl.textContent = progress.running ? '중지' : '닫기';
+      btnEl.style.background = progress.running ? '#dc2626' : '#334155';
+    } catch (_) {}
+  };
+
   const notify = () => {
+    updatePill();
     try { chrome.runtime.sendMessage({ type: 'SIMPLE_PROGRESS', progress: { ...progress } }); } catch (_) {}
   };
+
+  const formatMmSs = (sec) => {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  };
+
+  const compactMsgs = (msgs = []) => msgs.slice(-20).map((m) => ({
+    sender: m.sender || 'PARTNER',
+    body: clean(m.body).slice(0, 500),
+    is_order_event: m.is_order_event ? 1 : 0,
+  }));
 
   const run = async (mode = 'hot') => {
     if (running) return;
@@ -441,101 +529,136 @@
     rateLimitedStatus = 0;
     await hydrate();
 
-    const isFull = mode === 'full';
+    const isAuto = mode === 'auto';
+    const isFull = mode === 'full' || isAuto;
     const hotScanLimit = 25;
     const batchLimit = isFull ? 20 : 15;
+    const maxRounds = isAuto ? 60 : 1;
     // Polite human-like delays to avoid Kmong temporary 403 rate-limits
     const minDelay = isFull ? 4200 : 3200;
     const maxDelay = isFull ? 7200 : 5200;
 
+    let wakeLock = null;
+    if (isAuto && navigator.wakeLock && typeof navigator.wakeLock.request === 'function') {
+      try { wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
+    }
+
     progress = {
       running: true,
       mode,
+      round: 1,
       step: 0,
       total: batchLimit,
       doneCount: 0,
       skippedCount: 0,
+      cooldownLeftSec: 0,
       rateLimited: false,
-      message: isFull ? '안전 이어하기: 신규/미수집 20명 탐색 중...' : '최근 25개 대화 확인 중...',
+      message: isAuto
+        ? '🔄 안전 연속 수집 시작 (20명 수집 → 자동 90초 휴식 반복)...'
+        : (isFull ? '안전 이어하기: 신규/미수집 20명 탐색 중...' : '최근 25개 대화 확인 중...'),
     };
     notify();
 
     try {
       const sidebar = findSidebar();
-      if (sidebar) sidebar.scrollTop = 0;
-      await sleep(500);
+      let lastScrollAnchor = 0;
+      let totalSkippedAll = 0;
+      let reachedAnyCap = false;
+      let finishedAllNaturally = false;
 
-      const seenIg = new Set();
-      const queue = [];
-      let scannedCount = 0;
-      let skipped = 0;
-      let reachedBatchCap = false;
-      const maxScrolls = isFull ? 60 : 5;
-      let stale = 0;
-
-      for (let s = 0; s <= maxScrolls; s++) {
+      for (let round = 1; round <= maxRounds; round++) {
         if (stopFlag || rateLimitedStatus) break;
-        for (const el of getSidebarRows(sidebar)) {
-          const r = parseRowStrict(el);
-          if (!r || seenIg.has(r.inbox_group_id)) continue;
-          seenIg.add(r.inbox_group_id);
-          scannedCount += 1;
+        progress.round = round;
+        progress.cooldownLeftSec = 0;
 
-          const prev = dbMap.get(r.inbox_group_id);
-          const unchanged = prev
-            && prev.crawl_status === 'DONE'
-            && clean(prev.last_msg_preview) === clean(r.last_msg_preview);
-          if (unchanged) {
-            prev.last_msg_at = r.last_msg_at || prev.last_msg_at;
-            skipped += 1;
-          } else if (queue.length < batchLimit) {
-            queue.push(r);
-          } else {
-            reachedBatchCap = true;
+        if (sidebar) {
+          // On round 2+, start near previous scroll anchor instead of re-scrolling from top every round
+          const startPos = round === 1 ? 0 : Math.max(0, lastScrollAnchor - Math.floor((sidebar.clientHeight || 400) * 0.8));
+          sidebar.scrollTop = startPos;
+        }
+        await sleep(550);
+
+        const seenIg = new Set();
+        const queue = [];
+        let scannedCount = 0;
+        let roundSkipped = 0;
+        let reachedBatchCap = false;
+        const maxScrolls = isAuto ? 240 : (isFull ? 80 : 5);
+        let stale = 0;
+
+        for (let s = 0; s <= maxScrolls; s++) {
+          if (stopFlag || rateLimitedStatus) break;
+          for (const el of getSidebarRows(sidebar)) {
+            const r = parseRowStrict(el);
+            if (!r || seenIg.has(r.inbox_group_id)) continue;
+            seenIg.add(r.inbox_group_id);
+            scannedCount += 1;
+
+            const prev = dbMap.get(r.inbox_group_id);
+            const unchanged = prev
+              && prev.crawl_status === 'DONE'
+              && clean(prev.last_msg_preview) === clean(r.last_msg_preview);
+            if (unchanged) {
+              prev.last_msg_at = r.last_msg_at || prev.last_msg_at;
+              roundSkipped += 1;
+            } else if (queue.length < batchLimit) {
+              queue.push(r);
+            } else {
+              reachedBatchCap = true;
+            }
+
+            if (!isFull && scannedCount >= hotScanLimit) break;
           }
 
+          progress.step = Math.min(queue.length, batchLimit);
+          progress.total = batchLimit;
+          progress.message = isAuto
+            ? `[${round}회차] 목록 확인 중... (스캔 ${scannedCount}명 · 이번 배치 ${queue.length}/${batchLimit}명 · 누적 ${progress.doneCount}명)`
+            : `목록 확인 중... (스캔 ${scannedCount}명 · 수집대상 ${queue.length}/${batchLimit}명)`;
+          notify();
+
+          if (queue.length >= batchLimit) {
+            reachedBatchCap = true;
+            if (sidebar) lastScrollAnchor = sidebar.scrollTop;
+            break;
+          }
           if (!isFull && scannedCount >= hotScanLimit) break;
+          if (s === maxScrolls || !sidebar) break;
+
+          const prevTop = sidebar.scrollTop;
+          const prevH = sidebar.scrollHeight;
+          sidebar.scrollTop = Math.min(sidebar.scrollTop + Math.max(sidebar.clientHeight * 0.85, 350), sidebar.scrollHeight);
+          await randomSleep(1400, 2200);
+          if (sidebar.scrollTop > prevTop + 5 || sidebar.scrollHeight > prevH + 5) stale = 0;
+          else if (++stale >= 3) break;
         }
 
-        progress.step = Math.min(queue.length, batchLimit);
-        progress.message = `목록 확인 중... (스캔 ${scannedCount}명 · 수집대상 ${queue.length}/${batchLimit}명)`;
-        notify();
+        if (sidebar && !reachedBatchCap) lastScrollAnchor = sidebar.scrollTop;
+        totalSkippedAll = Math.max(totalSkippedAll, roundSkipped);
+        progress.skippedCount = totalSkippedAll;
 
-        if (queue.length >= batchLimit) {
-          reachedBatchCap = true;
+        if (rateLimitedStatus || stopFlag) break;
+
+        if (queue.length === 0) {
+          finishedAllNaturally = true;
           break;
         }
-        if (!isFull && scannedCount >= hotScanLimit) break;
-        if (s === maxScrolls || !sidebar) break;
 
-        const prevTop = sidebar.scrollTop;
-        const prevH = sidebar.scrollHeight;
-        sidebar.scrollTop = Math.min(sidebar.scrollTop + Math.max(sidebar.clientHeight * 0.85, 350), sidebar.scrollHeight);
-        await randomSleep(1400, 2200);
-        if (sidebar.scrollTop > prevTop + 5 || sidebar.scrollHeight > prevH + 5) stale = 0;
-        else if (++stale >= 3) break;
-      }
+        progress.step = 0;
+        progress.total = queue.length;
+        let roundDone = 0;
 
-      progress.step = 0;
-      progress.total = queue.length;
-      progress.skippedCount = skipped;
-
-      if (rateLimitedStatus) {
-        progress.rateLimited = true;
-        progress.message = `⚠️ 크몽 요청 제한(${rateLimitedStatus}) 감지! 안전하게 멈췄습니다. 5~10분 뒤 다시 [이어하기] 해주세요.`;
-      } else if (queue.length === 0) {
-        progress.message = `이미 최신 상태입니다! (기존 ${skipped}명 변동 없음)`;
-      } else {
         for (let i = 0; i < queue.length; i++) {
           if (stopFlag || rateLimitedStatus) break;
           const room = queue[i];
           progress.step = i + 1;
-          progress.message = `안전 수집 중 (${i + 1}/${queue.length}) · ${room.nickname || room.inbox_group_id}`;
+          progress.message = isAuto
+            ? `[${round}회차 · ${i + 1}/${queue.length}] 안전 수집 중 · ${room.nickname || room.inbox_group_id} (누적 ${progress.doneCount}명)`
+            : `안전 수집 중 (${i + 1}/${queue.length}) · ${room.nickname || room.inbox_group_id}`;
           notify();
 
           const prev = dbMap.get(room.inbox_group_id);
           const eng = E();
-          // Skip opening room if nickname is Kmong system/manager!
           let msgs = [];
           let opened = false;
           let aborted = false;
@@ -565,30 +688,67 @@
             outreach_status: preservedStatus,
             memo: (prev && prev.memo) || '',
             manual_stage: (prev && prev.manual_stage) || '',
+            recent_msgs: msgs.length ? compactMsgs(msgs) : ((prev && prev.recent_msgs) || []),
             analysis,
             updated_at: new Date().toISOString(),
           });
 
-          if (opened) progress.doneCount += 1;
+          if (opened) {
+            progress.doneCount += 1;
+            roundDone += 1;
+          }
           await persist();
         }
 
-        if (rateLimitedStatus) {
-          progress.rateLimited = true;
-          progress.message = `⚠️ 크몽 요청 제한(${rateLimitedStatus}) 감지되어 즉시 멈췄습니다. 지금까지 ${progress.doneCount}명 저장됨 · 5~10분 뒤 다시 [이어하기] 해주세요.`;
-        } else if (stopFlag) {
-          progress.message = `중지됨 (${progress.doneCount}명 저장 · 다음 실행 시 이어하기)`;
-        } else if (reachedBatchCap) {
-          progress.message = `✅ 안전 1회분(${progress.doneCount}명) 저장 완료! 1~2분 쉬었다가 다시 누르면 이어서 수집됩니다.`;
-        } else {
-          progress.message = `완료! 신규·최신화 ${progress.doneCount}명 · 기존 유지 ${skipped}명`;
+        if (rateLimitedStatus || stopFlag) break;
+
+        if (!reachedBatchCap) {
+          finishedAllNaturally = true;
+          break;
         }
+        reachedAnyCap = true;
+
+        // If single-batch mode ('full' or 'hot'), stop after 1 batch
+        if (!isAuto || round >= maxRounds) break;
+
+        // Auto-Cooldown between rounds (85 ~ 100s natural randomized rest, interruptible within 200ms)
+        const cooldownSec = Math.floor(85 + Math.random() * 16);
+        for (let left = cooldownSec; left > 0; left--) {
+          if (stopFlag || rateLimitedStatus) break;
+          progress.cooldownLeftSec = left;
+          progress.message = `⏳ 403 방지 자동 휴식 중... 다음 ${round + 1}회차까지 ${formatMmSs(left)} (누적 ${progress.doneCount}명 저장됨)`;
+          notify();
+          await sleep(1000);
+        }
+        progress.cooldownLeftSec = 0;
+        if (stopFlag || rateLimitedStatus) break;
+      }
+
+      if (rateLimitedStatus) {
+        progress.rateLimited = true;
+        progress.cooldownLeftSec = 0;
+        progress.message = `⚠️ 크몽 요청 제한(${rateLimitedStatus}) 감지되어 즉시 멈췄습니다. 지금까지 ${progress.doneCount}명 저장됨 · 5~10분 뒤 다시 [이어하기] 해주세요.`;
+      } else if (stopFlag) {
+        progress.cooldownLeftSec = 0;
+        progress.message = `중지됨 (누적 ${progress.doneCount}명 저장 · 다음 실행 시 자동으로 이어하기)`;
+      } else if (finishedAllNaturally && progress.doneCount === 0) {
+        progress.message = `이미 최신 상태입니다! (기존 ${totalSkippedAll}명 변동 없음)`;
+      } else if (finishedAllNaturally) {
+        progress.message = `🎉 전체 수집 완료! 총 ${progress.doneCount}명 신규·최신화 (기존 유지 ${totalSkippedAll}명)`;
+      } else if (reachedAnyCap) {
+        progress.message = `✅ 안전 1회분(${progress.doneCount}명) 저장 완료! 1~2분 쉬었다가 다시 누르거나 [🔄 끝까지 안전 자동 수집]을 이용하세요.`;
+      } else {
+        progress.message = `완료! 신규·최신화 ${progress.doneCount}명 · 기존 유지 ${totalSkippedAll}명`;
       }
     } catch (err) {
       progress.message = `오류: ${err && err.message ? err.message : String(err)}`;
     } finally {
+      if (wakeLock) {
+        try { await wakeLock.release(); } catch (_) {}
+      }
       running = false;
       progress.running = false;
+      progress.cooldownLeftSec = 0;
       const saved = await persist();
       notify();
       try { chrome.runtime.sendMessage({ type: 'SIMPLE_DONE', progress: { ...progress }, saved }); } catch (_) {}

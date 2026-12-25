@@ -8,7 +8,7 @@
 <body>
   <div class="wrap">
     <header class="header">
-      <h1>크몽 간편 영업 CRM <span class="ver">v2.2.0</span></h1>
+      <h1>크몽 간편 영업 CRM <span class="ver">v2.3.0</span></h1>
       <p id="statusLine">크몽 메시지함 연결 확인 중...</p>
     </header>
 
@@ -21,13 +21,16 @@
     </div>
 
     <div class="card">
-      <button id="btnHot" class="btn btn-primary" disabled>⚡ 빠른 최신화 (최근 25개)</button>
-      <button id="btnFull" class="btn btn-dark" disabled>🛡️ 안전 수집 (20명씩 이어하기)</button>
+      <button id="btnAuto" class="btn btn-primary" disabled>🔄 끝까지 안전 자동 수집 (20명→90초 휴식)</button>
+      <div class="tool-grid" style="grid-template-columns:1fr 1fr;">
+        <button id="btnHot" class="mini-btn" disabled>⚡ 빠른 최신화 (25)</button>
+        <button id="btnFull" class="mini-btn" disabled>🛡️ 1회 20명 수집</button>
+      </div>
       <button id="btnSidebar" class="btn btn-soft" disabled>💼 채팅창 CRM 사이드바 열기</button>
       <button id="btnStop" class="btn btn-danger hidden">중지 (진행분 자동 저장)</button>
 
       <div class="bar-bg"><div id="bar" class="bar-fill"></div></div>
-      <div id="msg" class="msg">대기 중 · 403 자동정지 · 실측 바이럴 감사 탑재</div>
+      <div id="msg" class="msg">대기 중 · 20명→90초 자동휴식 · 403 즉시중단</div>
     </div>
 
     <div class="card">
