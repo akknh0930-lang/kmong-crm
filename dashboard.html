@@ -146,18 +146,19 @@
     <section id="view-analytics" class="view">
       <div class="kpi-grid" id="kpiGrid"></div>
       <div class="card">
-        <h2>📈 영업 파이프라인 전환 퍼널</h2>
+        <h2>📈 우리 영업 성과 한눈에 보기</h2>
+        <p class="muted" style="margin-top:0;">문의가 들어온 뒤 실제로 결제까지 이어지는 흐름을 쉬운 숫자로 보여줍니다.</p>
         <div id="funnelBox"></div>
       </div>
       <div class="two-col">
         <div class="card">
-          <h2>🏆 업종별 실제 수주율 (Win-Rate)</h2>
+          <h2>🏆 어떤 업종이 결제를 잘하나요?</h2>
           <table id="industryTable"></table>
         </div>
         <div class="card">
-          <h2>🧩 세그먼트별 수주율 & 핵심 키워드 TOP 10</h2>
+          <h2>🧩 고객 유형별 결제율 & 잘 팔리는 키워드</h2>
           <table id="segmentTable" style="margin-bottom:14px;"></table>
-          <h3 style="font-size:13.5px;margin:8px 0;">🔑 수주 키워드 TOP 10</h3>
+          <h3 style="font-size:13.5px;margin:8px 0;">🔑 결제 잘 되는 키워드 TOP 10</h3>
           <table id="keywordTable"></table>
         </div>
       </div>
@@ -167,36 +168,36 @@
     <section id="view-tools" class="view">
       <div class="two-col">
         <div class="card">
-          <h2>💰 크몽 수수료 역산 · 3단 견적 계산기</h2>
-          <p class="muted" style="margin-top:0;">목표 실수령액을 입력하면 크몽 구간별 수수료를 역산해 라이트/스탠다드/프리미엄 3단 견적 문구를 즉시 생성합니다.</p>
+          <h2>💰 견적 계산기 (수수료 빼고 얼마 남을까?)</h2>
+          <p class="muted" style="margin-top:0;">손에 쥐고 싶은 금액만 넣으면 크몽 수수료를 자동으로 더해서 "가볍게 / 추천 / 프리미엄" 3가지 가격표를 만들어 줍니다.</p>
           <div class="grid3">
             <div class="field">
-              <label>목표 실수령액 (원)</label>
+              <label>손에 쥐고 싶은 금액 (원)</label>
               <input id="calcNet" type="number" step="10000" value="500000" />
             </div>
             <div class="field">
-              <label>예상 작업시간 (시간)</label>
+              <label>걸리는 시간 (시간)</label>
               <input id="calcHours" type="number" step="0.5" value="5" />
             </div>
             <div class="field">
-              <label>직접 수수료율 % (선택)</label>
-              <input id="calcFeePct" type="number" step="0.5" placeholder="비우면 자동구간" />
+              <label>수수료율 % (비우면 자동)</label>
+              <input id="calcFeePct" type="number" step="0.5" placeholder="비우면 크몽 구간 자동" />
             </div>
           </div>
-          <button id="btnCalcQuote" class="btn btn-blue">역산 계산 & 3단 견적 생성</button>
+          <button id="btnCalcQuote" class="btn btn-blue">가격표 & 안내 멘트 만들기</button>
           <div id="quoteResult" class="quote-box"></div>
         </div>
 
         <div class="card">
-          <h2>🛡️ 직거래 · 외부연락 정책위반 사전 린터</h2>
-          <p class="muted" style="margin-top:0;">크몽 메시지에 보내기 전 전화번호·카톡·계좌·이메일 및 우회 표기(공일공, ㅋㅌ 등)를 자동 탐지하고 안전한 문구로 치환합니다.</p>
+          <h2>🛡️ 보내기 전 금지어 검사기 (계정 정지 예방)</h2>
+          <p class="muted" style="margin-top:0;">크몽에서 전화번호·카톡·계좌번호를 보내면 계정이 정지될 수 있습니다. 보내기 전에 여기서 검사하면 안전한 말로 바꿔줍니다.</p>
           <div class="field">
-            <label>검사할 메시지 입력</label>
+            <label>보낼 메시지 붙여넣기</label>
             <textarea id="lintInput" rows="6" placeholder="예: 자세한 내용은 ㅋㅌ이나 010-1234-5678로 연락주시면 계좌이체로 수수료 빼고 진행해 드릴게요"></textarea>
           </div>
           <div style="display:flex;gap:8px;margin-bottom:10px;">
-            <button id="btnRunLint" class="btn btn-dark">정책 검사 실행</button>
-            <button id="btnCopySafe" class="btn btn-green">안전 문구로 치환 후 복사</button>
+            <button id="btnRunLint" class="btn btn-dark">금지어 검사하기</button>
+            <button id="btnCopySafe" class="btn btn-green">안전한 말로 바꿔서 복사</button>
           </div>
           <div id="lintOutput"></div>
         </div>
@@ -208,46 +209,47 @@
       <div class="two-col">
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <h2 style="margin:0;">🎯 크몽 서비스 상세페이지 0~100점 진단</h2>
-            <button id="btnFillSample" class="btn btn-gray">샘플 채우기</button>
+            <h2 style="margin:0;">🎯 우리 크몽 상품 페이지 100점 채점기</h2>
+            <button id="btnFillSample" class="btn btn-gray">예시로 채워보기</button>
           </div>
+          <p class="muted" style="margin-top:0;">크몽에 올려둔 상품 설명을 붙여넣으면 "어디를 고쳐야 손님이 더 잘 결제하는지" 점수와 할 일로 알려줍니다.</p>
           <div class="field">
-            <label>서비스 제목</label>
+            <label>상품 제목</label>
             <input id="gigTitle" placeholder="예: 병원·치과 네이버 플레이스 상위노출 30일 책임 관리해 드립니다" />
           </div>
           <div class="field">
-            <label>검색 태그 (쉼표로 구분 · 5개 권장)</label>
+            <label>검색 태그 (쉼표로 구분 · 5개 추천)</label>
             <input id="gigTags" placeholder="예: 플레이스상위노출, 병원마케팅, 네이버SEO, 블로그배포, 로컬광고" />
           </div>
           <div class="field">
-            <label>상세 설명</label>
-            <textarea id="gigDesc" rows="5" placeholder="대상 고객, 구체적 제공 내역(글머리 기호 • 활용), 진행 절차, 문의 CTA를 붙여넣으세요"></textarea>
+            <label>상품 설명 본문</label>
+            <textarea id="gigDesc" rows="5" placeholder="누구를 위한 상품인지, 무엇을 해드리는지, 어떻게 진행되는지 붙여넣으세요"></textarea>
           </div>
           <div class="grid3">
             <div class="field">
-              <label>STANDARD 가격(원)</label>
+              <label>기본(STANDARD) 가격</label>
               <input id="gigP1" type="number" placeholder="150000" />
             </div>
             <div class="field">
-              <label>DELUXE 가격(원)</label>
+              <label>추천(DELUXE) 가격</label>
               <input id="gigP2" type="number" placeholder="350000" />
             </div>
             <div class="field">
-              <label>PREMIUM 가격(원)</label>
+              <label>고급(PREMIUM) 가격</label>
               <input id="gigP3" type="number" placeholder="650000" />
             </div>
           </div>
           <div class="grid3">
             <div class="field">
-              <label>STANDARD 제공범위</label>
+              <label>기본 해드리는 내용</label>
               <input id="gigD1" placeholder="핵심 진단 + 세팅 1회" />
             </div>
             <div class="field">
-              <label>DELUXE 제공범위</label>
+              <label>추천 해드리는 내용</label>
               <input id="gigD2" placeholder="세팅 + 월 10건 관리" />
             </div>
             <div class="field">
-              <label>PREMIUM 제공범위</label>
+              <label>고급 해드리는 내용</label>
               <input id="gigD3" placeholder="전담 관리 + 주간 리포트" />
             </div>
           </div>
@@ -256,26 +258,26 @@
             <textarea id="gigFaq" rows="3" placeholder="Q. 작업 기간은 얼마나 걸리나요? A. 결제 후 영업일 기준 3일 내 초안 전달드립니다."></textarea>
           </div>
           <div class="field">
-            <label>주문 전 의뢰인 준비사항</label>
+            <label>결제 전 고객이 준비할 것</label>
             <input id="gigReqs" placeholder="예: 업체 링크(URL), 목표 키워드 3개, 참고 레퍼런스 1곳" />
           </div>
           <div class="grid3" style="align-items:end;">
             <div class="field">
-              <label>포트폴리오 이미지 수</label>
+              <label>예시 이미지 개수</label>
               <input id="gigImgCnt" type="number" value="3" min="0" />
             </div>
             <div class="field">
-              <label><input id="gigHasVideo" type="checkbox" style="width:auto;margin-right:4px;" />소개 영상/GIF 있음</label>
+              <label><input id="gigHasVideo" type="checkbox" style="width:auto;margin-right:4px;" />소개 영상/움짤 있음</label>
             </div>
             <div class="field">
-              <button id="btnRunAudit" class="btn btn-blue" style="width:100%;">0~100점 진단 실행</button>
+              <button id="btnRunAudit" class="btn btn-blue" style="width:100%;">100점 채점하기</button>
             </div>
           </div>
         </div>
 
         <div class="card">
-          <h2>📋 진단 결과 & 우선 개선 체크리스트</h2>
-          <div id="auditResult" class="muted">왼쪽 항목을 입력하고 [0~100점 진단 실행]을 눌러주세요.</div>
+          <h2>📋 채점 결과 & 먼저 고칠 것</h2>
+          <div id="auditResult" class="muted">왼쪽 칸을 채우고 [100점 채점하기] 버튼을 눌러보세요.</div>
         </div>
       </div>
     </section>
@@ -283,32 +285,33 @@
     <!-- TAB 5: CLOUDFLARE ONLINE SYNC & TELEGRAM ONE-WAY REPORT -->
     <section id="view-telegram" class="view">
       <div class="card" style="border-color:#93c5fd;background:#eff6ff;">
-        <h2>☁️ Cloudflare 온라인 대시보드 실시간 동기화</h2>
+        <h2>🌐 온라인 어드민 연결 & 자동 저장 설정</h2>
         <p class="muted" style="margin-top:0;line-height:1.5;color:#1e3a8a;">
-          Cloudflare Pages 주소를 연결해 두면 수집·메모·발송상태가 <strong>자동으로 클라우드 KV에 동기화</strong>되어 휴대폰·김포 PC·강남 PC 어디서나 온라인으로 볼 수 있습니다.
+          기본 온라인 어드민(<code>https://akknh0930-lang.github.io/kmong-crm/</code>)은 별도 설정 없이 바로 열립니다.<br/>
+          휴대폰이나 다른 사무실 PC에서도 24시간 실시간으로 같이 보고 싶을 때만 아래 Cloudflare 주소를 입력하세요.
         </p>
         <div class="grid3" style="margin-bottom:8px;">
           <div class="field" style="grid-column:span 2;margin-bottom:0;">
-            <label>Cloudflare Pages URL (또는 커스텀 도메인)</label>
-            <input id="cfUrl" type="url" placeholder="예: https://kmong-crm.pages.dev" autocomplete="off" />
+            <label>온라인 주소 (비우면 기본 온라인 어드민 사용)</label>
+            <input id="cfUrl" type="url" placeholder="기본: https://akknh0930-lang.github.io/kmong-crm/ (또는 내 Cloudflare 주소)" autocomplete="off" />
           </div>
           <div class="field" style="margin-bottom:0;">
-            <label>접속 비밀번호 (DASHBOARD_PIN)</label>
-            <input id="cfPin" type="password" placeholder="설정한 PIN 입력" autocomplete="off" />
+            <label>접속 비밀번호 (Cloudflare 사용 시)</label>
+            <input id="cfPin" type="password" placeholder="설정한 비밀번호 입력" autocomplete="off" />
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
           <label style="font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:5px;">
             <input id="cfAutoSync" type="checkbox" checked style="width:auto;" />
-            수집·메모 변경 시 자동 클라우드 동기화
+            고객 수집·메모 바꿀 때마다 자동으로 온라인에 저장하기
           </label>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button id="btnCfSave" class="btn btn-blue">연동 설정 저장</button>
-          <button id="btnCfTest" class="btn btn-dark">연결 테스트</button>
-          <button id="btnCfPush" class="btn btn-green">☁️ 지금 클라우드로 올리기</button>
-          <button id="btnCfPull" class="btn btn-gray">📥 클라우드에서 받기</button>
-          <button id="btnCfOpen" class="btn btn-gray">🌐 온라인 대시보드 열기</button>
+          <button id="btnCfSave" class="btn btn-blue">설정 저장</button>
+          <button id="btnCfTest" class="btn btn-dark">연결 확인</button>
+          <button id="btnCfPush" class="btn btn-green">☁️ 지금 온라인으로 올리기</button>
+          <button id="btnCfPull" class="btn btn-gray">📥 온라인에서 불러오기</button>
+          <button id="btnCfOpen" class="btn btn-gray">🌐 온라인 어드민 열기</button>
         </div>
         <div id="cfStatus" class="muted" style="margin-top:8px;font-weight:700;"></div>
       </div>
