@@ -1,5 +1,9 @@
 const STORAGE_KEY = 'kmong_simple_crm_db';
 const TG_SETTINGS_KEY = 'kmong_tg_settings';
+const CLOUD_SYNC_KEY = 'kmong_cloud_sync';
+
+let autoSyncTimer = null;
+let suppressNextAutoSync = false;
 
 async function refreshBadge() {
   try {
@@ -30,6 +34,111 @@ async function refreshBadge() {
       await chrome.action.setBadgeText({ text: '' });
     }
   } catch (_) {}
+}
+
+function normalizeUrl(raw) {
+  let u = String(raw || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//i.test(u)) u = `https://${u}`;
+  return u;
+}
+
+async function getCloudConfig(override = {}) {
+  const st = await chrome.storage.local.get(CLOUD_SYNC_KEY);
+  const saved = (st && st[CLOUD_SYNC_KEY]) || {};
+  return {
+    url: normalizeUrl(override.url != null ? override.url : saved.url),
+    pin: String(override.pin != null ? override.pin : (saved.pin || '')).trim(),
+    autoSync: override.autoSync != null ? Boolean(override.autoSync) : Boolean(saved.autoSync),
+  };
+}
+
+async function testCloudflare(override = {}) {
+  const cfg = await getCloudConfig(override);
+  if (!cfg.url || !cfg.pin) return { ok: false, error: 'Cloudflare URL과 접속 PIN을 입력해 주세요.' };
+  const resp = await fetch(`${cfg.url}/api/db`, {
+    method: 'GET',
+    headers: { 'X-CRM-Pin': cfg.pin },
+  });
+  let data = null;
+  try { data = await resp.json(); } catch (_) {}
+  if (!resp.ok || !data || !data.ok) {
+    return { ok: false, error: (data && data.error) || `HTTP ${resp.status}` };
+  }
+  return { ok: true, count: data.count || 0, savedAt: data.savedAt || '' };
+}
+
+async function pushToCloudflare(override = {}) {
+  const cfg = await getCloudConfig(override);
+  if (!cfg.url || !cfg.pin) return { ok: false, error: 'Cloudflare URL과 접속 PIN을 먼저 저장해 주세요.' };
+  const st = await chrome.storage.local.get(STORAGE_KEY);
+  const localItems = (st && st[STORAGE_KEY] && Array.isArray(st[STORAGE_KEY].items)) ? st[STORAGE_KEY].items : [];
+
+  const resp = await fetch(`${cfg.url}/api/sync`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CRM-Pin': cfg.pin,
+    },
+    body: JSON.stringify({
+      items: localItems,
+      mode: 'merge',
+      source: 'chrome-ext',
+    }),
+  });
+  let data = null;
+  try { data = await resp.json(); } catch (_) {}
+  if (!resp.ok || !data || !data.ok) {
+    return { ok: false, error: (data && data.error) || `HTTP ${resp.status}` };
+  }
+
+  // Write merged cloud data back locally without re-triggering auto-sync loop
+  if (Array.isArray(data.items)) {
+    suppressNextAutoSync = true;
+    await chrome.storage.local.set({
+      [STORAGE_KEY]: {
+        savedAt: data.savedAt || new Date().toLocaleString('ko-KR'),
+        count: data.items.length,
+        items: data.items,
+      },
+    });
+  }
+  return { ok: true, count: data.count || 0, savedAt: data.savedAt || '' };
+}
+
+async function pullFromCloudflare(override = {}) {
+  const cfg = await getCloudConfig(override);
+  if (!cfg.url || !cfg.pin) return { ok: false, error: 'Cloudflare URL과 접속 PIN을 먼저 저장해 주세요.' };
+  const resp = await fetch(`${cfg.url}/api/db`, {
+    method: 'GET',
+    headers: { 'X-CRM-Pin': cfg.pin },
+  });
+  let data = null;
+  try { data = await resp.json(); } catch (_) {}
+  if (!resp.ok || !data || !data.ok) {
+    return { ok: false, error: (data && data.error) || `HTTP ${resp.status}` };
+  }
+  const items = Array.isArray(data.items) ? data.items : [];
+  suppressNextAutoSync = true;
+  await chrome.storage.local.set({
+    [STORAGE_KEY]: {
+      savedAt: data.savedAt || new Date().toLocaleString('ko-KR'),
+      count: items.length,
+      items,
+    },
+  });
+  refreshBadge();
+  return { ok: true, count: items.length, savedAt: data.savedAt || '' };
+}
+
+function scheduleAutoSync() {
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(async () => {
+    try {
+      const cfg = await getCloudConfig();
+      if (!cfg.autoSync || !cfg.url || !cfg.pin) return;
+      await pushToCloudflare(cfg);
+    } catch (_) {}
+  }, 3500);
 }
 
 // One-way sendMessage ONLY (never calls getUpdates -> zero conflict with external polling bots)
@@ -79,13 +188,34 @@ async function sendTelegramOneWay({ botToken, chatId, text }) {
 chrome.runtime.onInstalled.addListener(() => { refreshBadge(); });
 chrome.runtime.onStartup.addListener(() => { refreshBadge(); });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes[STORAGE_KEY]) refreshBadge();
+  if (area === 'local' && changes[STORAGE_KEY]) {
+    refreshBadge();
+    if (suppressNextAutoSync) {
+      suppressNextAutoSync = false;
+    } else {
+      scheduleAutoSync();
+    }
+  }
 });
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg) return;
   if (msg.type === 'SIMPLE_DONE' || msg.type === 'REFRESH_BADGE') {
     refreshBadge();
+    if (msg.type === 'SIMPLE_DONE') scheduleAutoSync();
     return;
+  }
+  if (msg.type === 'CLOUD_SYNC_TEST') {
+    testCloudflare(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (msg.type === 'CLOUD_SYNC_PUSH') {
+    pushToCloudflare(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (msg.type === 'CLOUD_SYNC_PULL') {
+    pullFromCloudflare(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, error: String(e) }));
+    return true;
   }
   if (msg.type === 'SEND_TELEGRAM_ONEWAY') {
     (async () => {

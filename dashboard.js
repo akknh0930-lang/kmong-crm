@@ -796,7 +796,98 @@ document.getElementById('btnCopyViralCmd').addEventListener('click', (e) => {
   });
 });
 
-chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY, TG_SETTINGS_KEY]).then((st) => {
+const CLOUD_SYNC_KEY = 'kmong_cloud_sync';
+
+function getCfInputs() {
+  let url = (document.getElementById('cfUrl').value || '').trim().replace(/\/+$/, '');
+  if (url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+  return {
+    url,
+    pin: (document.getElementById('cfPin').value || '').trim(),
+    autoSync: Boolean(document.getElementById('cfAutoSync').checked),
+  };
+}
+
+document.getElementById('btnCfSave').addEventListener('click', async () => {
+  const cfg = getCfInputs();
+  const stEl = document.getElementById('cfStatus');
+  if (!cfg.url || !cfg.pin) {
+    stEl.textContent = '⚠️ Cloudflare URL과 접속 PIN을 모두 입력해 주세요.';
+    stEl.style.color = '#b91c1c';
+    return;
+  }
+  await chrome.storage.local.set({ [CLOUD_SYNC_KEY]: cfg });
+  stEl.textContent = '✅ Cloudflare 온라인 동기화 설정이 저장되었습니다. (수집·수정 시 자동 동기화)';
+  stEl.style.color = '#166534';
+});
+
+document.getElementById('btnCfTest').addEventListener('click', async () => {
+  const cfg = getCfInputs();
+  const stEl = document.getElementById('cfStatus');
+  stEl.textContent = 'Cloudflare 서버 연결 테스트 중...';
+  stEl.style.color = '#475569';
+  const res = await chrome.runtime.sendMessage({ type: 'CLOUD_SYNC_TEST', ...cfg });
+  if (res && res.ok) {
+    stEl.textContent = `✅ 연결 성공! 클라우드 KV 저장 고객: ${res.count}방 (최근 동기화: ${res.savedAt || '-'})`;
+    stEl.style.color = '#166534';
+  } else {
+    stEl.textContent = `⚠️ 연결 실패: ${(res && res.error) || 'URL/PIN을 확인해 주세요.'}`;
+    stEl.style.color = '#b91c1c';
+  }
+});
+
+document.getElementById('btnCfPush').addEventListener('click', async () => {
+  const cfg = getCfInputs();
+  const stEl = document.getElementById('cfStatus');
+  stEl.textContent = '☁️ 클라우드 KV로 병합 동기화 중...';
+  stEl.style.color = '#475569';
+  const res = await chrome.runtime.sendMessage({ type: 'CLOUD_SYNC_PUSH', ...cfg });
+  if (res && res.ok) {
+    const st = await chrome.storage.local.get(STORAGE_KEY);
+    if (st && st[STORAGE_KEY]) {
+      allItems = st[STORAGE_KEY].items || [];
+      savedAt = st[STORAGE_KEY].savedAt || '';
+      renderQueue(); renderViralAudit(); renderAnalytics();
+    }
+    stEl.textContent = `✅ 클라우드 동기화 완료! 총 ${res.count}방 (${res.savedAt || ''})`;
+    stEl.style.color = '#166534';
+  } else {
+    stEl.textContent = `⚠️ 동기화 실패: ${(res && res.error) || '오류'}`;
+    stEl.style.color = '#b91c1c';
+  }
+});
+
+document.getElementById('btnCfPull').addEventListener('click', async () => {
+  const cfg = getCfInputs();
+  const stEl = document.getElementById('cfStatus');
+  stEl.textContent = '📥 클라우드 KV에서 최신 DB 가져오는 중...';
+  stEl.style.color = '#475569';
+  const res = await chrome.runtime.sendMessage({ type: 'CLOUD_SYNC_PULL', ...cfg });
+  if (res && res.ok) {
+    const st = await chrome.storage.local.get(STORAGE_KEY);
+    if (st && st[STORAGE_KEY]) {
+      allItems = st[STORAGE_KEY].items || [];
+      savedAt = st[STORAGE_KEY].savedAt || '';
+      renderQueue(); renderViralAudit(); renderAnalytics(); refreshTelegramPreview();
+    }
+    stEl.textContent = `✅ 클라우드에서 ${res.count}방 불러오기 완료!`;
+    stEl.style.color = '#166534';
+  } else {
+    stEl.textContent = `⚠️ 불러오기 실패: ${(res && res.error) || '오류'}`;
+    stEl.style.color = '#b91c1c';
+  }
+});
+
+document.getElementById('btnCfOpen').addEventListener('click', () => {
+  const cfg = getCfInputs();
+  if (!cfg.url) {
+    document.getElementById('cfStatus').textContent = '⚠️ 먼저 Cloudflare URL을 입력해 주세요.';
+    return;
+  }
+  window.open(cfg.url, '_blank', 'noopener');
+});
+
+chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY, TG_SETTINGS_KEY, CLOUD_SYNC_KEY]).then((st) => {
   if (st && st[STORAGE_KEY]) {
     allItems = st[STORAGE_KEY].items || [];
     savedAt = st[STORAGE_KEY].savedAt || '';
@@ -809,6 +900,14 @@ chrome.storage.local.get([STORAGE_KEY, GIG_DRAFT_KEY, TG_SETTINGS_KEY]).then((st
     document.getElementById('tgChatId').value = st[TG_SETTINGS_KEY].chatId || '';
     if (st[TG_SETTINGS_KEY].botToken && st[TG_SETTINGS_KEY].chatId) {
       document.getElementById('tgStatus').textContent = '🔒 저장된 로컬 텔레그램 설정이 로드되었습니다.';
+    }
+  }
+  if (st && st[CLOUD_SYNC_KEY]) {
+    document.getElementById('cfUrl').value = st[CLOUD_SYNC_KEY].url || '';
+    document.getElementById('cfPin').value = st[CLOUD_SYNC_KEY].pin || '';
+    document.getElementById('cfAutoSync').checked = st[CLOUD_SYNC_KEY].autoSync !== false;
+    if (st[CLOUD_SYNC_KEY].url) {
+      document.getElementById('cfStatus').textContent = `☁️ 연결 대상: ${st[CLOUD_SYNC_KEY].url} (${st[CLOUD_SYNC_KEY].autoSync !== false ? '자동 동기화 켜짐' : '수동'})`;
     }
   }
   renderQueue();

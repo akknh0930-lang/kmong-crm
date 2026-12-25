@@ -82,7 +82,7 @@
 <body>
   <div class="top">
     <div class="top-row">
-      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.3.0</span></h1>
+      <h1>크몽 영업 CRM 컨트롤 센터 <span class="ver">v2.4.0</span></h1>
       <div>
         <button id="btnCsv" class="btn btn-blue">CSV 저장</button>
         <button id="btnTxt" class="btn btn-gray">텍스트(.txt) 저장</button>
@@ -96,7 +96,7 @@
       <button class="nav-tab" data-view="analytics">📊 전환율 · 수주율 분석</button>
       <button class="nav-tab" data-view="tools">💰 3단 견적기 · 정책 린터</button>
       <button class="nav-tab" data-view="audit">🎯 상세페이지 0~100점 진단</button>
-      <button class="nav-tab" data-view="telegram">📨 텔레그램 리포트</button>
+      <button class="nav-tab" data-view="telegram">☁️ 클라우드 · 텔레그램</button>
     </div>
   </div>
 
@@ -274,8 +274,39 @@
       </div>
     </section>
 
-    <!-- TAB 5: TELEGRAM ONE-WAY REPORT -->
+    <!-- TAB 5: CLOUDFLARE ONLINE SYNC & TELEGRAM ONE-WAY REPORT -->
     <section id="view-telegram" class="view">
+      <div class="card" style="border-color:#93c5fd;background:#eff6ff;">
+        <h2>☁️ Cloudflare 온라인 대시보드 실시간 동기화</h2>
+        <p class="muted" style="margin-top:0;line-height:1.5;color:#1e3a8a;">
+          Cloudflare Pages 주소를 연결해 두면 수집·메모·발송상태가 <strong>자동으로 클라우드 KV에 동기화</strong>되어 휴대폰·김포 PC·강남 PC 어디서나 온라인으로 볼 수 있습니다.
+        </p>
+        <div class="grid3" style="margin-bottom:8px;">
+          <div class="field" style="grid-column:span 2;margin-bottom:0;">
+            <label>Cloudflare Pages URL (또는 커스텀 도메인)</label>
+            <input id="cfUrl" type="url" placeholder="예: https://kmong-crm.pages.dev" autocomplete="off" />
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>접속 비밀번호 (DASHBOARD_PIN)</label>
+            <input id="cfPin" type="password" placeholder="설정한 PIN 입력" autocomplete="off" />
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+          <label style="font-size:12px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:5px;">
+            <input id="cfAutoSync" type="checkbox" checked style="width:auto;" />
+            수집·메모 변경 시 자동 클라우드 동기화
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="btnCfSave" class="btn btn-blue">연동 설정 저장</button>
+          <button id="btnCfTest" class="btn btn-dark">연결 테스트</button>
+          <button id="btnCfPush" class="btn btn-green">☁️ 지금 클라우드로 올리기</button>
+          <button id="btnCfPull" class="btn btn-gray">📥 클라우드에서 받기</button>
+          <button id="btnCfOpen" class="btn btn-gray">🌐 온라인 대시보드 열기</button>
+        </div>
+        <div id="cfStatus" class="muted" style="margin-top:8px;font-weight:700;"></div>
+      </div>
+
       <div class="two-col">
         <div class="card">
           <h2>⚙️ 텔레그램 단방향 알림 설정 (로컬 전용)</h2>

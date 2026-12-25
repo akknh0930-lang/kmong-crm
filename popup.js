@@ -146,6 +146,16 @@ $('btnStop').addEventListener('click', () => {
   if (activeTabId) chrome.tabs.sendMessage(activeTabId, { type: 'SIMPLE_STOP' });
 });
 $('btnDashboard').addEventListener('click', () => openDash('#queue'));
+$('btnOnlineDash').addEventListener('click', async () => {
+  const st = await chrome.storage.local.get('kmong_cloud_sync');
+  const cfg = st && st.kmong_cloud_sync;
+  if (cfg && cfg.url) {
+    chrome.tabs.create({ url: cfg.url });
+    window.close();
+  } else {
+    openDash('#telegram');
+  }
+});
 $('btnViral').addEventListener('click', () => openDash('#viral'));
 $('btnTgSend').addEventListener('click', async () => {
   const st = await chrome.storage.local.get('kmong_tg_settings');
