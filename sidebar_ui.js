@@ -309,7 +309,7 @@
       <aside id="crmPanel" class="panel">
         <div class="hdr">
           <div>
-            <h2>🧑‍🏫 크몽 영업 도우미 v3.0</h2>
+            <h2>🧑‍🏫 크몽 영업 도우미 v3.1.1</h2>
             <div id="hdrSub" class="hdr-sub">현재 채팅 고객을 자동으로 분석해 드려요</div>
           </div>
           <button id="crmClose" class="close-btn">닫기 ✕</button>
