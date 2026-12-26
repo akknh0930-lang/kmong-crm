@@ -1,17 +1,33 @@
 (() => {
-  if (window.__KMONG_ONLINE_BRIDGE_V3__) return;
-  window.__KMONG_ONLINE_BRIDGE_V3__ = true;
+  if (window.__KMONG_ONLINE_BRIDGE_V31__) return;
+  window.__KMONG_ONLINE_BRIDGE_V31__ = true;
 
   const STORAGE_KEY = 'kmong_simple_crm_db';
   const CLOUD_SYNC_KEY = 'kmong_cloud_sync';
-  const VERSION = '3.1.0';
+  const VERSION = '3.1.1';
 
-  const sendReady = () => {
-    window.postMessage({ __kmongExtBridgeReady: true, version: VERSION }, '*');
+  const markDom = () => {
+    try {
+      if (document.documentElement) {
+        document.documentElement.setAttribute('data-kmong-ext-version', VERSION);
+      }
+    } catch (_) {}
+  };
+
+  const pushReadyAndDb = async () => {
+    markDom();
+    try {
+      const st = await chrome.storage.local.get([STORAGE_KEY, CLOUD_SYNC_KEY]);
+      const db = (st && st[STORAGE_KEY]) || { savedAt: '', count: 0, items: [] };
+      const cloud = (st && st[CLOUD_SYNC_KEY]) || {};
+      window.postMessage({ __kmongExtBridgeReady: true, version: VERSION, db, cloud }, '*');
+    } catch (_) {
+      window.postMessage({ __kmongExtBridgeReady: true, version: VERSION }, '*');
+    }
   };
 
   window.addEventListener('message', async (event) => {
-    if (event.source !== window || !event.data || !event.data.__kmongWebReq) return;
+    if (event.origin !== location.origin || !event.data || !event.data.__kmongWebReq) return;
     const { reqId, action, payload } = event.data;
     try {
       if (action === 'PING') {
@@ -51,8 +67,8 @@
     }
   });
 
-  sendReady();
-  setTimeout(sendReady, 300);
-  setTimeout(sendReady, 1000);
-  setTimeout(sendReady, 2500);
+  pushReadyAndDb();
+  setTimeout(pushReadyAndDb, 350);
+  setTimeout(pushReadyAndDb, 1200);
+  setTimeout(pushReadyAndDb, 2800);
 })();

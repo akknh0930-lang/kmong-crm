@@ -185,8 +185,23 @@ async function sendTelegramOneWay({ botToken, chatId, text }) {
   return { ok: true, sentChunks: chunks.length };
 }
 
-chrome.runtime.onInstalled.addListener(() => { refreshBadge(); });
-chrome.runtime.onStartup.addListener(() => { refreshBadge(); });
+async function injectBridgeIntoOpenAdminTabs() {
+  try {
+    const tabs = await chrome.tabs.query({
+      url: ['https://akknh0930-lang.github.io/*', 'https://*.pages.dev/*'],
+    });
+    for (const t of tabs) {
+      if (t && t.id) {
+        try {
+          await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['web_bridge.js'] });
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
+}
+
+chrome.runtime.onInstalled.addListener(() => { refreshBadge(); injectBridgeIntoOpenAdminTabs(); });
+chrome.runtime.onStartup.addListener(() => { refreshBadge(); injectBridgeIntoOpenAdminTabs(); });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[STORAGE_KEY]) {
     refreshBadge();

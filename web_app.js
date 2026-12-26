@@ -71,7 +71,7 @@
   }
 
   window.addEventListener('message', (event) => {
-    if (event.source !== window || !event.data) return;
+    if (event.origin !== location.origin || !event.data) return;
     if (event.data.__kmongWebRes && event.data.reqId && pendingExtReqs.has(event.data.reqId)) {
       const cb = pendingExtReqs.get(event.data.reqId);
       pendingExtReqs.delete(event.data.reqId);
@@ -81,8 +81,15 @@
     if (event.data.__kmongExtBridgeReady) {
       const wasReady = extBridgeReady;
       extBridgeReady = true;
-      if (syncMode !== 'cloud' && (!wasReady || allItems.length === 0)) {
-        loadFromExtBridge(false);
+      if (syncMode !== 'cloud') {
+        if (event.data.db && Array.isArray(event.data.db.items)) {
+          syncMode = 'ext';
+          allItems = event.data.db.items;
+          savedAt = event.data.db.savedAt || '';
+          renderAll();
+        } else if (!wasReady || allItems.length === 0) {
+          loadFromExtBridge(false);
+        }
       }
       return;
     }
@@ -273,11 +280,12 @@
           </div>
         `
         : `
-          <div style="font-size:14.5px;font-weight:800;color:#b91c1c;margin-bottom:6px;">⚠️ 아직 이 크롬 브라우저의 확장 프로그램(v3.1)과 연결되지 않았어요!</div>
+          <div style="font-size:14.5px;font-weight:800;color:#b91c1c;margin-bottom:6px;">⚠️ 아직 이 크롬 창에서 확장 프로그램(v3.1)과 연결되지 않았어요!</div>
           <div class="muted">
-            <strong>데이터가 자동으로 쌓이게 하려면 딱 1번만 업데이트해 주세요 (5초):</strong><br/>
-            1) 설치 폴더의 <strong>자동업데이트.bat</strong> 더블클릭 → 2) <code>chrome://extensions</code>에서 <strong>새로고침(↻)</strong> → 3) 이 화면 <strong>F5 새로고침</strong><br/>
-            <span style="color:#475569;">(다른 PC/휴대폰에서 보려면 6번 탭에서 Cloudflare 연결 · 지금 바로 체험하려면 위 <strong>[🎯 10초 연습 데이터]</strong> 클릭)</span>
+            <strong>가장 흔한 원인 2가지 (10초 해결):</strong><br/>
+            ① <strong>다른 크롬 창(기본 브라우저)으로 열린 경우</strong>: <strong>크몽이 켜진 크롬 창</strong>으로 가서 오른쪽 위 확장 아이콘 → <strong>[🌐 온라인 어드민 열기]</strong>를 눌러 열어주세요!<br/>
+            ② <strong>아직 업데이트 전인 경우</strong>: 설치 폴더의 <strong>자동업데이트.bat</strong> 실행 → <code>chrome://extensions</code> 새로고침(<code>↻</code>) → 이 화면 <strong>F5</strong><br/>
+            <span style="color:#475569;">(지금 바로 화면만 체험하려면 위 <strong>[🎯 10초 연습 데이터]</strong> 클릭)</span>
           </div>
         `;
       tbody.innerHTML = `<tr><td colspan="8" style="padding:26px;text-align:center;line-height:1.85;">${diagHtml}</td></tr>`;
